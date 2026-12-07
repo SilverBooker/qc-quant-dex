@@ -23,7 +23,12 @@ from .config import (
     compute_rarity,
     default_pokeball_for_tier,
 )
-from .exporter import export_dex_collection, render_forum_share_markdown
+from .exporter import (
+    copy_text_to_clipboard,
+    export_dex_collection,
+    export_poster_png,
+    render_forum_share_markdown,
+)
 from .profiler import (
     build_auto_profile,
     compute_synergy,
@@ -1291,6 +1296,44 @@ class QuantDexService:
         else:
             cards = all_cards
         return export_dex_collection(cards, fmt=fmt, output_dir=output_dir)
+
+    def export_poster_png(
+        self,
+        *,
+        png_base64: str,
+        filename: str = "quant_dex_poster.png",
+        copy_to_clipboard: bool = True,
+        save_to_disk: bool = True,
+        output_dir: str | None = None,
+    ) -> dict[str, Any]:
+        return export_poster_png(
+            png_base64=png_base64,
+            filename=filename,
+            copy_to_clipboard=copy_to_clipboard,
+            save_to_disk=save_to_disk,
+            output_dir=output_dir,
+        )
+
+    def share_card_markdown(
+        self,
+        *,
+        author_id: str,
+        copy_to_clipboard: bool = False,
+    ) -> dict[str, Any]:
+        card = self.storage.get_profile(author_id, include_avatar=False)
+        if not card:
+            return {"ok": False, "error": "未找到该人物卡", "markdown": "", "copied": False}
+        md = render_forum_share_markdown(card)
+        copied = False
+        clip_err = ""
+        if copy_to_clipboard:
+            copied, clip_err = copy_text_to_clipboard(md)
+        return {
+            "ok": True,
+            "markdown": md,
+            "copied": copied,
+            "clipboard_error": clip_err or None,
+        }
 
     def confirm_vote_thread(
         self,

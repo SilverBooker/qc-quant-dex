@@ -248,3 +248,54 @@ async def test_mcp_server_single_pane_entrypoint_csp_and_zcode_64kb_cap(tmp_path
     sc = dumped["structuredContent"]
     sc_bytes = len(json.dumps(sc, ensure_ascii=False).encode("utf-8"))
     assert sc_bytes < 65536
+
+
+@pytest.mark.anyio
+async def test_export_poster_png_and_bridge_registration(tmp_path: Path) -> None:
+    import base64
+    import struct
+    import zlib
+
+    bridge = FakeQcBridge()
+    store = QuantDexStorage(tmp_path / "poster.db")
+    mcp, svc, web = create_server(bridge=bridge, storage=store)
+
+    # Registered in BOTH MCP tools and local web bridge
+    tool_names = {t.name for t in await mcp.list_tools()}
+    assert "app_export_poster_png" in tool_names
+    assert "app_export_poster_png" in web._tool_handlers
+
+    # Build a valid minimal 1x1 PNG
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+        + _chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00"))
+        + _chunk(b"IEND", b"")
+    )
+    data_url = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
+
+    saved = svc.export_poster_png(
+        png_base64=data_url,
+        filename="../彩虹小图鉴_邢不行_UR.png",
+        copy_to_clipboard=False,
+        save_to_disk=True,
+        output_dir=str(tmp_path / "out"),
+    )
+    assert saved["ok"] is True
+    assert saved["size_bytes"] == len(png_bytes)
+    out_file = Path(saved["saved_path"])
+    assert out_file.is_file()
+    assert out_file.parent == (tmp_path / "out").resolve()
+    assert out_file.read_bytes() == png_bytes
+
+    bad = svc.export_poster_png(
+        png_base64="data:image/png;base64,bm90LWEtcG5n",
+        filename="bad.png",
+        copy_to_clipboard=False,
+        save_to_disk=True,
+        output_dir=str(tmp_path / "out"),
+    )
+    assert bad["ok"] is False

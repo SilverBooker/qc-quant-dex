@@ -239,12 +239,17 @@ def create_server(
             fmt=str(a.get("fmt") or "both"),
             output_dir=a.get("output_dir"),
         ),
-        "app_share_markdown": lambda a: {
-            "ok": bool(svc.storage.get_profile(str(a.get("author_id") or ""), include_avatar=False)),
-            "markdown": render_forum_share_markdown(card)
-            if (card := svc.storage.get_profile(str(a.get("author_id") or ""), include_avatar=False))
-            else "",
-        },
+        "app_export_poster_png": lambda a: svc.export_poster_png(
+            png_base64=str(a.get("png_base64") or ""),
+            filename=str(a.get("filename") or "quant_dex_poster.png"),
+            copy_to_clipboard=bool(a.get("copy_to_clipboard", True)),
+            save_to_disk=bool(a.get("save_to_disk", True)),
+            output_dir=a.get("output_dir"),
+        ),
+        "app_share_markdown": lambda a: svc.share_card_markdown(
+            author_id=str(a.get("author_id") or ""),
+            copy_to_clipboard=bool(a.get("copy_to_clipboard", False)),
+        ),
         "confirm_vote_thread": lambda a: svc.confirm_vote_thread(
             thread_id=str(a.get("thread_id") or ""),
             amount=int(a.get("amount") or 1),
@@ -624,12 +629,27 @@ def create_server(
         res = svc.export_cards(author_ids=author_ids, fmt=fmt, output_dir=output_dir)
         return _tool_result("ok" if res.get("ok") else str(res.get("error")), res, is_error=not res.get("ok"))
 
+    @mcp.tool(name="app_export_poster_png", meta=APP_ONLY_META)
+    def app_export_poster_png(
+        png_base64: str,
+        filename: str = "quant_dex_poster.png",
+        copy_to_clipboard: bool = True,
+        save_to_disk: bool = True,
+        output_dir: str | None = None,
+    ) -> mcp_types.CallToolResult:
+        res = svc.export_poster_png(
+            png_base64=png_base64,
+            filename=filename,
+            copy_to_clipboard=copy_to_clipboard,
+            save_to_disk=save_to_disk,
+            output_dir=output_dir,
+        )
+        return _tool_result(str(res.get("message") or res.get("error") or "ok"), res, is_error=not res.get("ok"))
+
     @mcp.tool(name="app_share_markdown", meta=APP_ONLY_META)
-    def app_share_markdown(author_id: str) -> mcp_types.CallToolResult:
-        card = svc.storage.get_profile(author_id, include_avatar=False)
-        if not card:
-            return _tool_result("未找到卡片", {"ok": False, "error": "未找到该人物卡"}, is_error=True)
-        return _tool_result("ok", {"ok": True, "markdown": render_forum_share_markdown(card)})
+    def app_share_markdown(author_id: str, copy_to_clipboard: bool = False) -> mcp_types.CallToolResult:
+        res = svc.share_card_markdown(author_id=author_id, copy_to_clipboard=copy_to_clipboard)
+        return _tool_result("ok" if res.get("ok") else str(res.get("error")), res, is_error=not res.get("ok"))
 
     @mcp.tool(name="app_open_web", meta=APP_ONLY_META)
     def app_open_web(launch_browser: bool = True) -> mcp_types.CallToolResult:

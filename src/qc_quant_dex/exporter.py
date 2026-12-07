@@ -2,17 +2,220 @@
 
 from __future__ import annotations
 
+import base64
 import html
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from .config import APP_SLOGAN, APP_TITLE, ELEMENT_TYPES, RARITY_TIERS, get_default_export_dir
 
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MAX_POSTER_PNG_BYTES = 8 * 1024 * 1024
+
 
 def _safe_filename(text: str, max_len: int = 40) -> str:
     cleaned = re.sub(r'[\\/:*?"<>|\s]+', "_", text).strip("_")
     return (cleaned or "trainer")[:max_len]
+
+
+def copy_image_file_to_clipboard(png_path: Path) -> tuple[bool, str]:
+    """Copy a local PNG image file to the OS system clipboard (macOS / Windows / Linux)."""
+    abs_path = str(png_path.expanduser().resolve())
+    try:
+        if sys.platform == "darwin":
+            proc = subprocess.run(
+                [
+                    "osascript",
+                    "-e",
+                    "on run argv",
+                    "-e",
+                    "set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)",
+                    "-e",
+                    "end run",
+                    "--",
+                    abs_path,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+            if proc.returncode == 0:
+                return True, ""
+            return False, (proc.stderr or proc.stdout or f"osascript exit {proc.returncode}").strip()
+
+        if sys.platform == "win32":
+            env = dict(os.environ)
+            env["QC_POSTER_PNG"] = abs_path
+            ps = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "Add-Type -AssemblyName System.Drawing; "
+                "$img = [System.Drawing.Image]::FromFile($env:QC_POSTER_PNG); "
+                "try { [System.Windows.Forms.Clipboard]::SetImage($img) } finally { $img.Dispose() }"
+            )
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", ps],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=10,
+            )
+            if proc.returncode == 0:
+                return True, ""
+            return False, (proc.stderr or proc.stdout or f"powershell exit {proc.returncode}").strip()
+
+        # Linux / BSD (Wayland wl-copy or X11 xclip)
+        if shutil.which("wl-copy"):
+            proc = subprocess.run(
+                ["wl-copy", "--type", "image/png"],
+                input=png_path.read_bytes(),
+                capture_output=True,
+                timeout=8,
+            )
+            if proc.returncode == 0:
+                return True, ""
+            return False, proc.stderr.decode("utf-8", errors="replace").strip()
+        if shutil.which("xclip"):
+            proc = subprocess.run(
+                ["xclip", "-selection", "clipboard", "-t", "image/png", "-i", abs_path],
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+            if proc.returncode == 0:
+                return True, ""
+            return False, (proc.stderr or proc.stdout or f"xclip exit {proc.returncode}").strip()
+        return False, "当前系统未找到可用的剪贴板工具（wl-copy / xclip）"
+    except Exception as exc:  # noqa: BLE001
+        return False, str(exc)
+
+
+def copy_text_to_clipboard(text: str) -> tuple[bool, str]:
+    """Copy UTF-8 text to the OS system clipboard."""
+    try:
+        if sys.platform == "darwin":
+            env = dict(os.environ)
+            env.setdefault("LANG", "en_US.UTF-8")
+            env.setdefault("LC_ALL", "en_US.UTF-8")
+            proc = subprocess.run(
+                ["pbcopy"],
+                input=text.encode("utf-8"),
+                capture_output=True,
+                env=env,
+                timeout=5,
+            )
+            if proc.returncode == 0:
+                return True, ""
+            return False, proc.stderr.decode("utf-8", errors="replace").strip()
+        if sys.platform == "win32":
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", "Set-Clipboard -Value ([Console]::In.ReadToEnd())"],
+                input=text.encode("utf-8"),
+                capture_output=True,
+                timeout=8,
+            )
+            if proc.returncode == 0:
+                return True, ""
+            return False, proc.stderr.decode("utf-8", errors="replace").strip()
+        if shutil.which("wl-copy"):
+            proc = subprocess.run(["wl-copy"], input=text.encode("utf-8"), capture_output=True, timeout=5)
+            return (proc.returncode == 0), proc.stderr.decode("utf-8", errors="replace").strip()
+        if shutil.which("xclip"):
+            proc = subprocess.run(
+                ["xclip", "-selection", "clipboard"],
+                input=text.encode("utf-8"),
+                capture_output=True,
+                timeout=5,
+            )
+            return (proc.returncode == 0), proc.stderr.decode("utf-8", errors="replace").strip()
+        return False, "当前系统未找到文本剪贴板命令"
+    except Exception as exc:  # noqa: BLE001
+        return False, str(exc)
+
+
+def export_poster_png(
+    *,
+    png_base64: str,
+    filename: str = "quant_dex_poster.png",
+    copy_to_clipboard: bool = True,
+    save_to_disk: bool = True,
+    output_dir: str | None = None,
+) -> dict[str, Any]:
+    """Validate a base64-encoded PNG poster, save to exports/, and optionally write to system clipboard."""
+    raw_b64 = (png_base64 or "").strip()
+    if raw_b64.startswith("data:"):
+        _, _, raw_b64 = raw_b64.partition(",")
+    if not raw_b64:
+        return {"ok": False, "error": "图片数据为空，请等待海报渲染完成后重试。"}
+    try:
+        png_bytes = base64.b64decode(raw_b64, validate=False)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"PNG 编码解析失败：{exc}"}
+    if not png_bytes.startswith(PNG_MAGIC):
+        return {"ok": False, "error": "收到的不是有效的 PNG 图片数据。"}
+    if len(png_bytes) > MAX_POSTER_PNG_BYTES:
+        return {"ok": False, "error": "图片体积超过 8 MB 上限，请取消部分模块后重试。"}
+
+    stem = re.sub(r"\.png$", "", (filename or "quant_dex_poster").strip(), flags=re.IGNORECASE)
+    clean_name = f"{_safe_filename(stem, max_len=64)}.png"
+
+    saved_path: str | None = None
+    temp_path: Path | None = None
+    try:
+        if save_to_disk:
+            target_dir = Path(output_dir).expanduser().resolve() if output_dir else get_default_export_dir()
+            target_dir.mkdir(parents=True, exist_ok=True)
+            out_path = target_dir / clean_name
+            tmp_out = target_dir / f".{clean_name}.tmp"
+            tmp_out.write_bytes(png_bytes)
+            tmp_out.replace(out_path)
+            saved_path = str(out_path)
+            clip_target = out_path
+        else:
+            fd, tmp_name = tempfile.mkstemp(prefix="qc_dex_", suffix=".png")
+            os.close(fd)
+            temp_path = Path(tmp_name)
+            temp_path.write_bytes(png_bytes)
+            clip_target = temp_path
+
+        copied = False
+        clip_err = ""
+        if copy_to_clipboard:
+            copied, clip_err = copy_image_file_to_clipboard(clip_target)
+    finally:
+        if temp_path is not None:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    if copy_to_clipboard and copied:
+        msg = (
+            f"✅ 高清晒卡图已复制到系统剪贴板（去微信/论坛直接 Cmd+V）！已同步备份至 {saved_path}"
+            if saved_path
+            else "✅ 高清晒卡图已复制到系统剪贴板！去微信或论坛直接 Cmd+V 粘贴即可"
+        )
+    elif copy_to_clipboard and saved_path:
+        msg = f"系统剪贴板写入未就绪（{clip_err or '权限受限'}），已为你保存高清 PNG 至：{saved_path}"
+    elif saved_path:
+        msg = f"✅ 已保存高清 PNG 海报至：{saved_path}"
+    else:
+        return {"ok": False, "error": f"图片未能写入剪贴板：{clip_err or '未知错误'}"}
+
+    return {
+        "ok": True,
+        "copied": copied,
+        "saved_path": saved_path,
+        "filename": clean_name,
+        "size_bytes": len(png_bytes),
+        "clipboard_error": clip_err or None,
+        "message": msg,
+    }
 
 
 def render_forum_share_markdown(card: dict[str, Any]) -> str:

@@ -625,9 +625,38 @@ export default function App() {
     try {
       await navigator.clipboard.writeText(md);
       showToast('晒卡名片已复制，可直接贴到论坛评论区！');
+      return;
     } catch {
+      // Sandboxed iframe blocked browser clipboard; try native local backend clipboard!
+    }
+    const nativeRes = await adapter.callTool('app_share_markdown', {
+      author_id: card.author_id,
+      copy_to_clipboard: true,
+    });
+    if (nativeRes?.copied) {
+      showToast('✅ 晒卡文字已写入系统剪贴板，可直接 Cmd+V 贴到论坛评论区！');
+    } else {
       setPromptFallback(md);
     }
+  };
+
+  const handleExportPosterPng = async (opts: {
+    png_base64: string;
+    filename: string;
+    copy_to_clipboard: boolean;
+    save_to_disk: boolean;
+  }) => {
+    if (!adapter) return { ok: false, error: '连接未就绪' };
+    return (await adapter.callTool('app_export_poster_png', opts)) as {
+      ok?: boolean;
+      copied?: boolean;
+      saved_path?: string | null;
+      filename?: string;
+      size_bytes?: number;
+      clipboard_error?: string | null;
+      message?: string;
+      error?: string;
+    };
   };
 
   const handleExportCard = async (authorIds?: string[]) => {
@@ -715,7 +744,7 @@ export default function App() {
       {/* Pixel Bottom-Center HUD Toast Notification */}
       {toast && (
         <div
-          className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-md w-[calc(100%-24px)] sm:w-auto px-3.5 py-2.5 text-xs font-bold shadow-2xl border-2 flex items-center justify-between gap-3 ${
+          className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-[90] max-w-md w-[calc(100%-24px)] sm:w-auto px-3.5 py-2.5 text-xs font-bold shadow-2xl border-2 flex items-center justify-between gap-3 ${
             toast.kind === 'err'
               ? 'bg-red-950/95 text-red-100 border-red-400'
               : 'bg-slate-950/95 text-amber-200 border-amber-400'
@@ -2246,6 +2275,8 @@ export default function App() {
       {sharePosterCard && (
         <SharePosterModal
           card={sharePosterCard}
+          runtimeMode={adapter?.mode}
+          onExportPosterPng={handleExportPosterPng}
           onClose={() => setSharePosterCard(null)}
           onCopyMarkdown={() => handleCopyShareCard(sharePosterCard)}
           onNotify={(txt, kind) => showToast(txt, kind)}

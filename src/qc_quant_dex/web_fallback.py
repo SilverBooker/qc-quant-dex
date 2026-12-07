@@ -119,7 +119,7 @@ class LocalWebFallback:
                         length = int(self.headers.get("Content-Length", "0"))
                     except ValueError:
                         length = 0
-                    raw_body = self.rfile.read(min(length, 2 * 1024 * 1024)) if length > 0 else b"{}"
+                    raw_body = self.rfile.read(min(length, 8 * 1024 * 1024)) if length > 0 else b"{}"
                     try:
                         args = json.loads(raw_body.decode("utf-8")) if raw_body else {}
                         if not isinstance(args, dict):

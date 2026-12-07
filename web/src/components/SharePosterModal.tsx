@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ClipboardCopy, Copy, Download, Image as ImageIcon, Sparkles, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  ClipboardCopy,
+  Copy,
+  Download,
+  Image as ImageIcon,
+  Loader2,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import {
   ELEMENT_COLORS,
   MARKET_DOMAIN_COLORS,
@@ -21,16 +31,35 @@ export interface ShareModules {
   showQuote: boolean;
 }
 
+export interface PosterExportResult {
+  ok?: boolean;
+  copied?: boolean;
+  saved_path?: string | null;
+  filename?: string;
+  size_bytes?: number;
+  clipboard_error?: string | null;
+  message?: string;
+  error?: string;
+}
+
 interface SharePosterModalProps {
   card: GodProfile;
   foilCraft?: FoilCraftCode;
   artVariant?: number;
+  runtimeMode?: 'mcp-app' | 'web';
+  onExportPosterPng?: (opts: {
+    png_base64: string;
+    filename: string;
+    copy_to_clipboard: boolean;
+    save_to_disk: boolean;
+  }) => Promise<PosterExportResult>;
   onClose: () => void;
   onCopyMarkdown: () => void;
   onNotify: (text: string, kind?: 'ok' | 'err') => void;
 }
 
-const FONT_STACK = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+const FONT_STACK =
+  '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
 const MONO_STACK = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
 const RADAR_LABELS: { key: keyof RadarStats; label: string }[] = [
@@ -42,10 +71,29 @@ const RADAR_LABELS: { key: keyof RadarStats; label: string }[] = [
   { key: 'charm', label: '口碑' },
 ];
 
-function wrapChineseLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
+function fitSingleLine(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
   const clean = (text || '').replace(/\s+/g, ' ').trim();
-  if (!clean) return [];
-  // Keep ASCII words/numbers together while wrapping CJK characters naturally
+  if (!clean || maxWidth <= 12) return '';
+  if (ctx.measureText(clean).width <= maxWidth) return clean;
+  let lo = 0;
+  let hi = clean.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = clean.slice(0, mid).trimEnd() + '…';
+    if (ctx.measureText(candidate).width <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo > 0 ? clean.slice(0, lo).trimEnd() + '…' : '…';
+}
+
+function wrapChineseLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const clean = (text || '').replace(/\s+/g, ' ').trim();
+  if (!clean || maxWidth <= 12 || maxLines <= 0) return [];
   const tokens = clean.match(/[A-Za-z0-9_./+-]+|\s|./g) || [];
   const lines: string[] = [];
   let cur = '';
@@ -56,15 +104,78 @@ function wrapChineseLines(ctx: CanvasRenderingContext2D, text: string, maxWidth:
       lines.push(cur.trimEnd());
       cur = tok.trimStart();
       if (lines.length >= maxLines) {
-        lines[lines.length - 1] = lines[lines.length - 1].slice(0, -1) + '…';
+        lines[lines.length - 1] = fitSingleLine(ctx, lines[lines.length - 1] + '…', maxWidth);
         return lines;
       }
     } else {
       cur = test;
     }
   }
-  if (cur.trim() && lines.length < maxLines) lines.push(cur.trim());
+  if (cur.trim() && lines.length < maxLines) {
+    lines.push(fitSingleLine(ctx, cur.trim(), maxWidth));
+  }
   return lines;
+}
+
+function downscaleCanvasDataUrl(canvas: HTMLCanvasElement, scale = 0.72): string | null {
+  try {
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.max(320, Math.round(canvas.width * scale));
+    tmp.height = Math.max(320, Math.round(canvas.height * scale));
+    const tctx = tmp.getContext('2d');
+    if (!tctx) return null;
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(canvas, 0, 0, tmp.width, tmp.height);
+    return tmp.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx < 0) return null;
+    const header = dataUrl.slice(0, commaIdx);
+    const b64 = dataUrl.slice(commaIdx + 1);
+    const mimeMatch = header.match(/data:([^;]+);base64/i);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+    const binary = atob(b64);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+function loadCorsSafeImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (img: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(img);
+    };
+    const timer = window.setTimeout(() => done(null), 4000);
+    const img = new Image();
+    if (!src.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => {
+      window.clearTimeout(timer);
+      done(img.naturalWidth > 0 && img.naturalHeight > 0 ? img : null);
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      done(null);
+    };
+    img.src = src;
+  });
 }
 
 function drawRoundedRect(
@@ -105,7 +216,6 @@ function drawPixelSpriteOnCanvas(
 
   const spec = resolvePixelArtSpec(card, c1, c2, artVariant);
 
-  // Biome-specific pixel backdrop gradient
   const bgGrad = ctx.createLinearGradient(x, y, x, y + h);
   if (spec.biome === 'magma-forge') {
     bgGrad.addColorStop(0, '#1a070b');
@@ -135,7 +245,6 @@ function drawPixelSpriteOnCanvas(
   ctx.fillStyle = bgGrad;
   ctx.fillRect(x, y, w, h);
 
-  // Biome pixel accent details (stars + floor + aurora/lava/clouds)
   ctx.fillStyle = '#ffffff';
   for (let i = 0; i < 12; i++) {
     ctx.globalAlpha = 0.65;
@@ -168,7 +277,6 @@ function drawPixelSpriteOnCanvas(
   }
   ctx.globalAlpha = 1;
 
-  // Crisp 16x16 Pixel Quant-Pokémon Sprite from the expanded 16-creature catalog!
   const pixelSize = Math.floor((Math.min(w, h) * 0.62) / 16);
   const sprW = pixelSize * 16;
   const sx = Math.round(x + (w - sprW) / 2);
@@ -195,7 +303,6 @@ function drawPixelSpriteOnCanvas(
     ctx.fillRect(sx + sprW / 2 - 22, sy - 14, 44, 4);
   }
 
-  // Subtle Cracked-Ice diagonal prism shard glints on poster art!
   ctx.save();
   ctx.globalAlpha = 0.16;
   ctx.fillStyle = '#ffffff';
@@ -244,10 +351,565 @@ function drawMiniSeedIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number)
   ctx.fillRect(cx + 1, cy - 8, 5, 3);
 }
 
+function paintPosterCanvas(
+  canvas: HTMLCanvasElement,
+  card: GodProfile,
+  modules: ShareModules,
+  avatarImg: HTMLImageElement | null,
+  foilCraft?: FoilCraftCode,
+  artVariant = 0
+): { width: number; height: number } {
+  const W = 620;
+  const pad = 28;
+  const innerW = W - pad * 2;
+  const tier = (['UR', 'SSR', 'SR', 'R', 'N'].includes(card.tier) ? card.tier : 'R') as RarityCode;
+  const rInfo = RARITY_COLORS[tier];
+  const elem1 = ELEMENT_COLORS[card.primary_type] || ELEMENT_COLORS['工程系'];
+  const elem2 = (card.secondary_type && ELEMENT_COLORS[card.secondary_type]) || elem1;
+  const domCode = (
+    card.market_domain && Object.prototype.hasOwnProperty.call(MARKET_DOMAIN_COLORS, card.market_domain)
+      ? card.market_domain
+      : 'B圈'
+  ) as MarketDomainCode;
+  const domStyle = MARKET_DOMAIN_COLORS[domCode];
+  const stats = card.sample_stats || { total_votes: 0, total_hulus: 0, essence_count: 0 };
+  const totalSilver = stats.total_hulus || 0;
+  const goldCnt = card.rarity_detail?.gold_hulus ?? Math.floor(totalSilver / 100);
+  const silverRem = card.rarity_detail?.silver_hulus ?? (totalSilver % 100);
+  const roleMeta = card.special_role_meta || null;
+
+  // Pass 1: Measure exact dynamic heights using an unscaled context
+  canvas.width = W;
+  canvas.height = 100;
+  const mctx = canvas.getContext('2d');
+  if (!mctx) throw new Error('无法初始化 2D 画布上下文');
+
+  const rawFormula = card.rarity_detail?.formula_text || '';
+  const powerScore = card.rarity_detail?.power_score || 0;
+  const formulaFull = rawFormula
+    ? `声望核算：${rawFormula}${rawFormula.includes(String(powerScore)) ? '' : ` · PWR ${powerScore}`}`
+    : `声望核算：PWR ${powerScore}`;
+  mctx.font = `700 10.5px ${MONO_STACK}`;
+  const formulaLines = modules.showHuluStats ? wrapChineseLines(mctx, formulaFull, innerW - 28, 2) : [];
+  const huluBoxH = 66 + Math.max(1, formulaLines.length) * 16;
+
+  mctx.font = `12.5px ${FONT_STACK}`;
+  const guideText = (card.social_guide?.overview || card.one_liner || '').replace(/\n+/g, ' ');
+  const guideLines = modules.showSocialGuide ? wrapChineseLines(mctx, guideText, innerW - 28, 6) : [];
+  mctx.font = `700 12px ${FONT_STACK}`;
+  const iceTip =
+    modules.showSocialGuide && card.social_guide?.icebreakers?.[0]
+      ? wrapChineseLines(mctx, `破冰建议：${card.social_guide.icebreakers[0]}`, innerW - 28, 2)
+      : [];
+  const guideBoxH =
+    guideLines.length > 0
+      ? 46 + guideLines.length * 20 + (iceTip.length > 0 ? 12 + iceTip.length * 19 : 0)
+      : 0;
+
+  mctx.font = `italic 12.5px ${FONT_STACK}`;
+  const quoteLines =
+    modules.showQuote && card.signature_quote
+      ? wrapChineseLines(mctx, `“${card.signature_quote}”`, innerW - 36, 3)
+      : [];
+  const quoteBoxH = quoteLines.length > 0 ? 24 + quoteLines.length * 20 : 0;
+
+  const moves = modules.showMoves ? (card.signature_moves || []).slice(0, 3) : [];
+  const movesBoxH = moves.length > 0 ? 36 + moves.length * 56 : 0;
+
+  const artSize = 172;
+  let totalH = 28; // top padding
+  if (roleMeta) totalH += 42; // VIP top banner
+  totalH += 52; // brand bar + divider
+  totalH += artSize + 20; // hero card stage
+  if (modules.showHuluStats) totalH += huluBoxH + 14;
+  if (modules.showRadar) totalH += 208 + 14;
+  if (movesBoxH > 0) totalH += movesBoxH + 14;
+  if (modules.showBioClock) totalH += 98 + 14;
+  if (guideBoxH > 0) totalH += guideBoxH + 14;
+  if (quoteBoxH > 0) totalH += quoteBoxH + 14;
+  const footerY = totalH + 4;
+  const H = footerY + 54;
+
+  // Pass 2: Paint at crisp 2x Retina DPR
+  const dpr = 2;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('无法初始化高清画布上下文');
+  ctx.scale(dpr, dpr);
+
+  // 1. Outer Metallic Sovereign VIP OR Rarity Gradient Foil Border
+  const borderGrad = ctx.createLinearGradient(0, 0, W, H);
+  if (roleMeta?.code === 'founder') {
+    borderGrad.addColorStop(0, '#fef08a');
+    borderGrad.addColorStop(0.35, '#f59e0b');
+    borderGrad.addColorStop(0.68, '#dc2626');
+    borderGrad.addColorStop(1, '#fbbf24');
+  } else if (roleMeta?.code === 'bigbro') {
+    borderGrad.addColorStop(0, '#f0abfc');
+    borderGrad.addColorStop(0.4, '#fbbf24');
+    borderGrad.addColorStop(0.75, '#c026d3');
+    borderGrad.addColorStop(1, '#fef08a');
+  } else if (roleMeta?.code === 'official') {
+    borderGrad.addColorStop(0, '#ff5f6d');
+    borderGrad.addColorStop(0.28, '#fef08a');
+    borderGrad.addColorStop(0.55, '#4ade80');
+    borderGrad.addColorStop(0.78, '#38bdf8');
+    borderGrad.addColorStop(1, '#c084fc');
+  } else if (roleMeta?.code === 'moderator') {
+    borderGrad.addColorStop(0, '#c084fc');
+    borderGrad.addColorStop(0.5, '#fde047');
+    borderGrad.addColorStop(1, '#7c3aed');
+  } else if (tier === 'UR') {
+    borderGrad.addColorStop(0, '#ff5f6d');
+    borderGrad.addColorStop(0.25, '#ffc371');
+    borderGrad.addColorStop(0.5, '#47e495');
+    borderGrad.addColorStop(0.75, '#38bdf8');
+    borderGrad.addColorStop(1, '#c084fc');
+  } else if (tier === 'SSR') {
+    borderGrad.addColorStop(0, '#fef08a');
+    borderGrad.addColorStop(0.45, '#f59e0b');
+    borderGrad.addColorStop(1, '#b45309');
+  } else if (tier === 'SR') {
+    borderGrad.addColorStop(0, '#e879f9');
+    borderGrad.addColorStop(0.5, '#818cf8');
+    borderGrad.addColorStop(1, '#38bdf8');
+  } else {
+    borderGrad.addColorStop(0, '#e2e8f0');
+    borderGrad.addColorStop(0.5, '#38bdf8');
+    borderGrad.addColorStop(1, '#64748b');
+  }
+  ctx.fillStyle = borderGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Inner Dark Obsidian Pixel Surface
+  drawRoundedRect(ctx, 10, 10, W - 20, H - 20, 14);
+  const bgGrad = ctx.createLinearGradient(0, 10, 0, H - 10);
+  bgGrad.addColorStop(0, '#0f172a');
+  bgGrad.addColorStop(0.55, '#090f1e');
+  bgGrad.addColorStop(1, '#060a14');
+  ctx.fillStyle = bgGrad;
+  ctx.fill();
+
+  // Subtle Pixel Grid Pattern
+  ctx.strokeStyle = 'rgba(148,163,184,0.05)';
+  ctx.lineWidth = 1;
+  for (let gx = 16; gx < W - 16; gx += 20) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 14);
+    ctx.lineTo(gx, H - 14);
+    ctx.stroke();
+  }
+
+  let y = 28;
+
+  // Optional Sovereign VIP Banner (deduplicated & strictly non-overflowing!)
+  if (roleMeta) {
+    drawRoundedRect(ctx, pad, y, innerW, 30, 6);
+    ctx.fillStyle = borderGrad;
+    ctx.fill();
+    ctx.fillStyle = '#090d16';
+    const rightTag = `✦ 专享：${roleMeta.exclusive_foil_label}`;
+    ctx.font = `900 12px ${FONT_STACK}`;
+    const rightTagW = ctx.measureText(rightTag).width;
+    const rawCohort = (roleMeta.cohort || roleMeta.label || '').trim();
+    const iconPrefix = (roleMeta.short_label || '').split(/\s+/)[0] || '';
+    const shortCore = (roleMeta.short_label || '').slice(iconPrefix.length).trim();
+    const leftRaw =
+      rawCohort && shortCore && rawCohort.includes(shortCore)
+        ? `${iconPrefix} ${rawCohort}`.trim()
+        : `${roleMeta.short_label}${rawCohort ? ` · ${rawCohort}` : ''}`;
+    const leftText = fitSingleLine(ctx, leftRaw, innerW - rightTagW - 36);
+    ctx.fillText(leftText, pad + 12, y + 20);
+    ctx.fillText(rightTag, W - pad - 12 - rightTagW, y + 20);
+    y += 42;
+  }
+
+  // 2. Top Brand Bar (strictly bounded before Rarity Pill!)
+  const activeCraft = foilCraft || getDefaultFoilCraft(card);
+  const craftDisplay = roleMeta ? roleMeta.exclusive_foil_label : getFoilCraftLabel(activeCraft);
+  const tierLabel = `${tier} · ${rInfo.label}`;
+  ctx.font = `900 13px ${FONT_STACK}`;
+  const tw = ctx.measureText(tierLabel).width + 22;
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = `900 12.5px ${MONO_STACK}`;
+  const brandLine = fitSingleLine(
+    ctx,
+    `RAINBOW QUANT DEX · ${card.dex_no} · ${craftDisplay}`,
+    innerW - tw - 14
+  );
+  ctx.fillText(brandLine, pad, y + 17);
+
+  drawRoundedRect(ctx, W - pad - tw, y, tw, 26, 4);
+  ctx.fillStyle = borderGrad;
+  ctx.fill();
+  ctx.fillStyle = '#090d16';
+  ctx.font = `900 13px ${FONT_STACK}`;
+  ctx.fillText(tierLabel, W - pad - tw + 11, y + 18);
+
+  y += 38;
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillRect(pad, y, innerW, 2);
+  y += 14;
+
+  // 3. Hero Card Stage
+  if (avatarImg) {
+    ctx.save();
+    drawRoundedRect(ctx, pad, y, artSize, artSize, 8);
+    ctx.clip();
+    const side = Math.min(avatarImg.naturalWidth || avatarImg.width, avatarImg.naturalHeight || avatarImg.height);
+    const sw0 = avatarImg.naturalWidth || avatarImg.width;
+    const sh0 = avatarImg.naturalHeight || avatarImg.height;
+    ctx.drawImage(avatarImg, (sw0 - side) / 2, (sh0 - side) / 2, side, side, pad, y, artSize, artSize);
+    ctx.restore();
+  } else {
+    drawPixelSpriteOnCanvas(ctx, card, pad, y, artSize, artSize, elem1.main, elem2.main, artVariant);
+  }
+  ctx.strokeStyle = roleMeta ? roleMeta.color : elem1.main;
+  ctx.lineWidth = 3;
+  drawRoundedRect(ctx, pad, y, artSize, artSize, 8);
+  ctx.stroke();
+
+  const rx = pad + artSize + 18;
+  const rw = innerW - artSize - 18;
+
+  // Badges Row
+  let bx = rx;
+  const badges = [
+    { text: domCode, bg: domStyle.bg, border: domStyle.color, fg: '#ffffff' },
+    { text: card.primary_type, bg: elem1.deep, border: elem1.main, fg: '#ffffff' },
+  ];
+  if (card.secondary_type) {
+    badges.push({ text: card.secondary_type, bg: elem2.deep, border: elem2.main, fg: '#ffffff' });
+  }
+  if (card.is_captured) {
+    badges.push({ text: '已捕获', bg: '#064e3b', border: '#34d399', fg: '#6ee7b7' });
+  }
+  ctx.font = `800 11.5px ${FONT_STACK}`;
+  badges.forEach((b) => {
+    const bw = ctx.measureText(b.text).width + 14;
+    if (bx + bw <= W - pad) {
+      drawRoundedRect(ctx, bx, y + 2, bw, 22, 3);
+      ctx.fillStyle = b.bg;
+      ctx.fill();
+      ctx.strokeStyle = b.border;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = b.fg;
+      ctx.fillText(b.text, bx + 7, y + 17);
+      bx += bw + 6;
+    }
+  });
+
+  // Username + HP (strictly non-colliding)
+  const hpStr = `HP ${card.rarity_detail?.hp || 180}`;
+  ctx.font = `900 15px ${MONO_STACK}`;
+  const hpW = ctx.measureText(hpStr).width;
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillText(hpStr, W - pad - hpW, y + 56);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `900 25px ${FONT_STACK}`;
+  ctx.fillText(fitSingleLine(ctx, card.username || '', rw - hpW - 12), rx, y + 58);
+
+  // Epithet
+  ctx.fillStyle = elem1.main;
+  ctx.font = `800 14px ${FONT_STACK}`;
+  ctx.fillText(fitSingleLine(ctx, `「${card.title_epithet || ''}」`, rw), rx, y + 84);
+
+  // One-liner wrapped
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = `12.5px ${FONT_STACK}`;
+  const olLines = wrapChineseLines(ctx, card.one_liner || '', rw, 3);
+  olLines.forEach((line, idx) => {
+    ctx.fillText(line, rx, y + 108 + idx * 19);
+  });
+
+  // Stars & Habitat
+  const stars = '★'.repeat(card.tier_meta?.stars || 3);
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = `700 13px ${FONT_STACK}`;
+  ctx.fillText(stars, rx, y + 168);
+  const starsW = ctx.measureText(stars).width;
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = `11px ${MONO_STACK}`;
+  ctx.fillText(
+    fitSingleLine(ctx, `活跃 ${card.active_span || '量化小论坛'}`, rw - starsW - 12),
+    rx + starsW + 10,
+    y + 167
+  );
+
+  y += artSize + 20;
+
+  // 4. Module 1: Gold/Silver Hulu & Seed Medals (dynamic 1-2 line formula, zero overflow!)
+  if (modules.showHuluStats) {
+    drawRoundedRect(ctx, pad, y, innerW, huluBoxH, 8);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.fill();
+    ctx.strokeStyle = roleMeta ? roleMeta.color : 'rgba(251, 191, 36, 0.45)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    const colW = (innerW - 24) / 3;
+    const boxes = [
+      { label: '历史金葫芦 (1金=100银)', val: `${goldCnt} 金`, color: '#fbbf24', icon: 'gold' as const },
+      {
+        label: `历史银葫芦 (共${totalSilver}银)`,
+        val: goldCnt > 0 ? `${silverRem} 银` : `${totalSilver} 银`,
+        color: '#e2e8f0',
+        icon: 'silver' as const,
+      },
+      { label: '累计收获葫芦籽', val: `${stats.total_votes} 籽`, color: '#4ade80', icon: 'seed' as const },
+    ];
+    boxes.forEach((box, idx) => {
+      const bx0 = pad + 12 + idx * colW;
+      if (box.icon === 'seed') drawMiniSeedIcon(ctx, bx0 + 16, y + 34);
+      else drawMiniHuluIcon(ctx, bx0 + 16, y + 34, box.icon);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `700 10px ${FONT_STACK}`;
+      ctx.fillText(fitSingleLine(ctx, box.label, colW - 38), bx0 + 32, y + 25);
+      ctx.fillStyle = box.color;
+      ctx.font = `900 19px ${MONO_STACK}`;
+      ctx.fillText(fitSingleLine(ctx, box.val, colW - 38), bx0 + 32, y + 49);
+    });
+
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = `700 10.5px ${MONO_STACK}`;
+    formulaLines.forEach((ln, idx) => {
+      ctx.fillText(ln, pad + 14, y + 72 + idx * 16);
+    });
+
+    y += huluBoxH + 14;
+  }
+
+  // 5. Module 2: 6D Radar Hexagon
+  if (modules.showRadar) {
+    drawRoundedRect(ctx, pad, y, innerW, 208, 8);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148,163,184,0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const cx = pad + 126;
+    const cy = y + 106;
+    const rad = 64;
+
+    [0.34, 0.67, 1].forEach((sc) => {
+      ctx.beginPath();
+      RADAR_LABELS.forEach((_, i) => {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 3;
+        const px = cx + rad * sc * Math.cos(ang);
+        const py = cy + rad * sc * Math.sin(ang);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(148,163,184,0.24)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+
+    ctx.beginPath();
+    RADAR_LABELS.forEach((ax, i) => {
+      const ang = -Math.PI / 2 + (i * Math.PI) / 3;
+      const v = Math.max(20, Math.min(100, Number(card.radar?.[ax.key] ?? 70))) / 100;
+      const px = cx + rad * v * Math.cos(ang);
+      const py = cy + rad * v * Math.sin(ang);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+
+      const lx = cx + (rad + 24) * Math.cos(ang);
+      const ly = cy + (rad + 20) * Math.sin(ang);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = `700 10.5px ${FONT_STACK}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(`${ax.label} ${Math.round(v * 100)}`, lx, ly + 4);
+    });
+    ctx.textAlign = 'left';
+    ctx.closePath();
+    ctx.fillStyle = `${elem1.main}44`;
+    ctx.fill();
+    ctx.strokeStyle = elem1.main;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    const tx = pad + 260;
+    const tw2 = innerW - 274;
+    ctx.fillStyle = elem1.main;
+    ctx.font = `900 13px ${FONT_STACK}`;
+    ctx.fillText(fitSingleLine(ctx, `✦ 专属特性 · ${card.ability_name || ''}`, tw2), tx, y + 36);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = `12px ${FONT_STACK}`;
+    wrapChineseLines(ctx, card.ability_desc || '', tw2, 3).forEach((ln, i) => {
+      ctx.fillText(ln, tx, y + 58 + i * 19);
+    });
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = `900 13px ${FONT_STACK}`;
+    ctx.fillText(fitSingleLine(ctx, `✦ 社区印记 · ${card.quirk_name || ''}`, tw2), tx, y + 128);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = `12px ${FONT_STACK}`;
+    wrapChineseLines(ctx, card.quirk_desc || '', tw2, 3).forEach((ln, i) => {
+      ctx.fillText(ln, tx, y + 150 + i * 19);
+    });
+
+    y += 208 + 14;
+  }
+
+  // 6. Module 3: Signature Moves (Top 3 — zero collision with EX / power badge!)
+  if (moves.length > 0) {
+    drawRoundedRect(ctx, pad, y, innerW, movesBoxH, 8);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(56,189,248,0.28)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = `900 12.5px ${FONT_STACK}`;
+    ctx.fillText('⚔ 招牌代表作招式', pad + 14, y + 23);
+
+    moves.forEach((mv, idx) => {
+      const my = y + 34 + idx * 56;
+      drawRoundedRect(ctx, pad + 12, my, innerW - 24, 48, 5);
+      ctx.fillStyle = 'rgba(6, 10, 20, 0.78)';
+      ctx.fill();
+      const mc = (ELEMENT_COLORS[mv.element] || elem1).main;
+      ctx.fillStyle = mc;
+      ctx.fillRect(pad + 12, my, 4, 48);
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = `800 11px ${MONO_STACK}`;
+      const pl = fitSingleLine(ctx, mv.power_label || `${mv.votes}籽`, 175);
+      const pw = ctx.measureText(pl).width;
+      ctx.fillText(pl, W - pad - 22 - pw, my + 20);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 12.5px ${FONT_STACK}`;
+      const titleMaxW = innerW - 48 - pw - 10;
+      ctx.fillText(fitSingleLine(ctx, `[${mv.element}] ${mv.move_name || ''}`, titleMaxW), pad + 24, my + 20);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `11.5px ${FONT_STACK}`;
+      const eff = wrapChineseLines(ctx, mv.effect || '', innerW - 48, 1)[0] || '';
+      ctx.fillText(eff, pad + 24, my + 39);
+    });
+
+    y += movesBoxH + 14;
+  }
+
+  // 7. Module 4: 24h Bio-Clock Histogram
+  if (modules.showBioClock) {
+    drawRoundedRect(ctx, pad, y, innerW, 98, 8);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(129,140,248,0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#c7d2fe';
+    ctx.font = `900 12.5px ${FONT_STACK}`;
+    ctx.fillText(
+      fitSingleLine(ctx, `⏰ 24小时发帖生物钟 · ${card.chrono_label || ''}`, innerW - 28),
+      pad + 14,
+      y + 23
+    );
+
+    const hist =
+      Array.isArray(card.hour_hist) && card.hour_hist.length === 24 ? card.hour_hist : new Array(24).fill(0);
+    const maxV = Math.max(1, ...hist);
+    const barW = (innerW - 28 - 23 * 3) / 24;
+    hist.forEach((cnt, hr) => {
+      const bh = cnt === 0 ? 4 : Math.max(8, Math.round((cnt / maxV) * 44));
+      const bx0 = pad + 14 + hr * (barW + 3);
+      const by0 = y + 77 - bh;
+      ctx.fillStyle = cnt === 0 ? 'rgba(148,163,184,0.2)' : hr <= 4 || hr === 23 ? '#818cf8' : elem1.main;
+      ctx.fillRect(bx0, by0, barW, bh);
+    });
+    ctx.fillStyle = '#64748b';
+    ctx.font = `10px ${MONO_STACK}`;
+    ['00h', '06h', '12h', '18h', '23h'].forEach((lbl, idx) => {
+      ctx.fillText(lbl, pad + 14 + idx * ((innerW - 50) / 4), y + 91);
+    });
+    y += 98 + 14;
+  }
+
+  // 8. Module 5: Social Guide Excerpt & Icebreaker
+  if (guideBoxH > 0) {
+    drawRoundedRect(ctx, pad, y, innerW, guideBoxH, 8);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(52,211,153,0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#34d399';
+    ctx.font = `900 12.5px ${FONT_STACK}`;
+    ctx.fillText('📖 大神社交攻略节选', pad + 14, y + 23);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = `12.5px ${FONT_STACK}`;
+    guideLines.forEach((ln, i) => {
+      ctx.fillText(ln, pad + 14, y + 45 + i * 20);
+    });
+    if (iceTip.length > 0) {
+      const iy = y + 45 + guideLines.length * 20 + 8;
+      ctx.fillStyle = '#fde047';
+      ctx.font = `700 12px ${FONT_STACK}`;
+      iceTip.forEach((ln, i) => {
+        ctx.fillText(ln, pad + 14, iy + i * 19);
+      });
+    }
+    y += guideBoxH + 14;
+  }
+
+  // 9. Module 6: Original Quote
+  if (quoteBoxH > 0) {
+    drawRoundedRect(ctx, pad, y, innerW, quoteBoxH, 6);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    ctx.fill();
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(pad, y, 4, quoteBoxH);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = `italic 12.5px ${FONT_STACK}`;
+    quoteLines.forEach((ln, i) => {
+      ctx.fillText(ln, pad + 14, y + 20 + i * 20);
+    });
+    y += quoteBoxH + 14;
+  }
+
+  // 10. Viral Footer Watermark Strip
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillRect(pad, footerY, innerW, 1.5);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `900 15px ${FONT_STACK}`;
+  const brandTitle = '🌈 彩虹小图鉴';
+  ctx.fillText(brandTitle, pad, footerY + 26);
+  const btW = ctx.measureText(brandTitle).width;
+
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = `700 11.5px ${FONT_STACK}`;
+  const slogan = fitSingleLine(
+    ctx,
+    '去成为量化社交大师吧！捕获论坛里的每一位量化宝贝',
+    innerW - btW - 14
+  );
+  const sw = ctx.measureText(slogan).width;
+  ctx.fillText(slogan, W - pad - sw, footerY + 25);
+
+  return { width: canvas.width, height: canvas.height };
+}
+
 export default function SharePosterModal({
   card,
   foilCraft,
   artVariant = 0,
+  runtimeMode = 'mcp-app',
+  onExportPosterPng,
   onClose,
   onCopyMarkdown,
   onNotify,
@@ -261,11 +923,24 @@ export default function SharePosterModal({
     showSocialGuide: false,
     showQuote: true,
   });
+  const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
+  const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
+  const [posterDims, setPosterDims] = useState<{ w: number; h: number } | null>(null);
+  const [renderError, setRenderError] = useState<string>('');
+  const [rendering, setRendering] = useState<boolean>(true);
+  const [busyAction, setBusyAction] = useState<'copy' | 'save' | null>(null);
   const [copiedOk, setCopiedOk] = useState<boolean>(false);
-  const [rendering, setRendering] = useState<boolean>(false);
+  const [inlineFeedback, setInlineFeedback] = useState<{
+    kind: 'ok' | 'warn' | 'err';
+    text: string;
+    savedPath?: string | null;
+  } | null>(null);
+
+  const posterFilename = `彩虹小图鉴_${card.username}_${card.tier}.png`;
 
   const applyPreset = (mode: 'compact' | 'full') => {
     playPixelClick();
+    setInlineFeedback(null);
     if (mode === 'compact') {
       setModules({
         showHuluStats: true,
@@ -293,520 +968,36 @@ export default function SharePosterModal({
       const canvas = canvasRef.current;
       if (!canvas) return;
       setRendering(true);
-
-      // Load real user avatar image if present
-      let avatarImg: HTMLImageElement | null = null;
-      if (card.avatar_data_url) {
-        avatarImg = await new Promise<HTMLImageElement | null>((resolve) => {
-          const img = new Image();
-          img.onload = () => resolve(img);
-          img.onerror = () => resolve(null);
-          img.src = card.avatar_data_url!;
-        });
-      }
-      if (cancelled) return;
-
-      const W = 620;
-      const pad = 28;
-      const innerW = W - pad * 2;
-      const tier = (['UR', 'SSR', 'SR', 'R', 'N'].includes(card.tier) ? card.tier : 'R') as RarityCode;
-      const rInfo = RARITY_COLORS[tier];
-      const elem1 = ELEMENT_COLORS[card.primary_type] || ELEMENT_COLORS['工程系'];
-      const elem2 = (card.secondary_type && ELEMENT_COLORS[card.secondary_type]) || elem1;
-      const domCode = (card.market_domain && Object.prototype.hasOwnProperty.call(MARKET_DOMAIN_COLORS, card.market_domain)
-        ? card.market_domain
-        : 'B圈') as MarketDomainCode;
-      const domStyle = MARKET_DOMAIN_COLORS[domCode];
-      const stats = card.sample_stats || { total_votes: 0, total_hulus: 0, essence_count: 0 };
-      const totalSilver = stats.total_hulus || 0;
-      const goldCnt = card.rarity_detail?.gold_hulus ?? Math.floor(totalSilver / 100);
-      const silverRem = card.rarity_detail?.silver_hulus ?? (totalSilver % 100);
-
-      // Measure dynamic height accurately before painting
-      const measureCtx = canvas.getContext('2d')!;
-      measureCtx.font = `13px ${FONT_STACK}`;
-      const guideText = (card.social_guide?.overview || card.one_liner || '').replace(/\n+/g, ' ');
-      const guideLines = modules.showSocialGuide ? wrapChineseLines(measureCtx, guideText, innerW - 28, 6) : [];
-      const iceTip = modules.showSocialGuide && card.social_guide?.icebreakers?.[0]
-        ? wrapChineseLines(measureCtx, `破冰建议：${card.social_guide.icebreakers[0]}`, innerW - 28, 2)
-        : [];
-      const quoteLines = modules.showQuote && card.signature_quote
-        ? wrapChineseLines(measureCtx, `“${card.signature_quote}”`, innerW - 36, 3)
-        : [];
-
-      let H = 26; // top margin
-      const roleMeta = card.special_role_meta || null;
-      if (roleMeta) H += 42; // Sovereign VIP emotional-value banner!
-      H += 52; // brand header
-      H += 198; // hero identity + avatar/sprite card
-      if (modules.showHuluStats) H += 108;
-      if (modules.showRadar) H += 224;
-      if (modules.showMoves && (card.signature_moves || []).length > 0) {
-        H += 44 + Math.min(3, card.signature_moves.length) * 58;
-      }
-      if (modules.showBioClock) H += 112;
-      if (modules.showSocialGuide && guideLines.length > 0) {
-        H += 56 + guideLines.length * 20 + (iceTip.length > 0 ? 14 + iceTip.length * 19 : 0);
-      }
-      if (modules.showQuote && quoteLines.length > 0) {
-        H += 34 + quoteLines.length * 20;
-      }
-      H += 74; // bottom slogan footer + margin
-
-      const dpr = 2;
-      canvas.width = W * dpr;
-      canvas.height = H * dpr;
-      const ctx = canvas.getContext('2d')!;
-      ctx.scale(dpr, dpr);
-
-      // 1. Outer Metallic Sovereign VIP OR Rarity Gradient Foil Border
-      const borderGrad = ctx.createLinearGradient(0, 0, W, H);
-      if (roleMeta?.code === 'founder') {
-        borderGrad.addColorStop(0, '#fef08a');
-        borderGrad.addColorStop(0.35, '#f59e0b');
-        borderGrad.addColorStop(0.68, '#dc2626');
-        borderGrad.addColorStop(1, '#fbbf24');
-      } else if (roleMeta?.code === 'bigbro') {
-        borderGrad.addColorStop(0, '#f0abfc');
-        borderGrad.addColorStop(0.4, '#fbbf24');
-        borderGrad.addColorStop(0.75, '#c026d3');
-        borderGrad.addColorStop(1, '#fef08a');
-      } else if (roleMeta?.code === 'official') {
-        borderGrad.addColorStop(0, '#ff5f6d');
-        borderGrad.addColorStop(0.28, '#fef08a');
-        borderGrad.addColorStop(0.55, '#4ade80');
-        borderGrad.addColorStop(0.78, '#38bdf8');
-        borderGrad.addColorStop(1, '#c084fc');
-      } else if (roleMeta?.code === 'moderator') {
-        borderGrad.addColorStop(0, '#c084fc');
-        borderGrad.addColorStop(0.5, '#fde047');
-        borderGrad.addColorStop(1, '#7c3aed');
-      } else if (tier === 'UR') {
-        borderGrad.addColorStop(0, '#ff5f6d');
-        borderGrad.addColorStop(0.25, '#ffc371');
-        borderGrad.addColorStop(0.5, '#47e495');
-        borderGrad.addColorStop(0.75, '#38bdf8');
-        borderGrad.addColorStop(1, '#c084fc');
-      } else if (tier === 'SSR') {
-        borderGrad.addColorStop(0, '#fef08a');
-        borderGrad.addColorStop(0.45, '#f59e0b');
-        borderGrad.addColorStop(1, '#b45309');
-      } else if (tier === 'SR') {
-        borderGrad.addColorStop(0, '#e879f9');
-        borderGrad.addColorStop(0.5, '#818cf8');
-        borderGrad.addColorStop(1, '#38bdf8');
-      } else {
-        borderGrad.addColorStop(0, '#e2e8f0');
-        borderGrad.addColorStop(0.5, '#38bdf8');
-        borderGrad.addColorStop(1, '#64748b');
-      }
-      ctx.fillStyle = borderGrad;
-      ctx.fillRect(0, 0, W, H);
-
-      // Inner Dark Obsidian Pixel Surface
-      drawRoundedRect(ctx, 10, 10, W - 20, H - 20, 14);
-      const bgGrad = ctx.createLinearGradient(0, 10, 0, H - 10);
-      bgGrad.addColorStop(0, '#0f172a');
-      bgGrad.addColorStop(0.55, '#090f1e');
-      bgGrad.addColorStop(1, '#060a14');
-      ctx.fillStyle = bgGrad;
-      ctx.fill();
-
-      // Subtle Pixel Grid Pattern
-      ctx.strokeStyle = 'rgba(148,163,184,0.05)';
-      ctx.lineWidth = 1;
-      for (let gx = 16; gx < W - 16; gx += 20) {
-        ctx.beginPath();
-        ctx.moveTo(gx, 14);
-        ctx.lineTo(gx, H - 14);
-        ctx.stroke();
-      }
-
-      let y = 28;
-
-      // Optional Sovereign Exclusive VIP Crown/Shield Banner at Top of Poster!
-      if (roleMeta) {
-        drawRoundedRect(ctx, pad, y, innerW, 30, 6);
-        ctx.fillStyle = borderGrad;
-        ctx.fill();
-        ctx.fillStyle = '#090d16';
-        ctx.font = `900 13px ${FONT_STACK}`;
-        ctx.fillText(
-          `${roleMeta.short_label} · ${roleMeta.cohort || roleMeta.label}   ｜   专享特效：${roleMeta.exclusive_foil_label}`,
-          pad + 14,
-          y + 20
-        );
-        y += 42;
-      }
-
-      // 2. Top Brand Bar (彩虹小图鉴 + Dex No + Foil Craft + Tier Badge)
-      const activeCraft = foilCraft || getDefaultFoilCraft(card);
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = `900 13px ${MONO_STACK}`;
-      ctx.fillText(`RAINBOW QUANT DEX · ${card.dex_no} · ${getFoilCraftLabel(activeCraft)}`, pad, y + 16);
-
-      // Rarity Pill on right
-      const tierLabel = `${tier} · ${rInfo.label}`;
-      ctx.font = `900 13px ${FONT_STACK}`;
-      const tw = ctx.measureText(tierLabel).width + 22;
-      drawRoundedRect(ctx, W - pad - tw, y, tw, 26, 4);
-      ctx.fillStyle = borderGrad;
-      ctx.fill();
-      ctx.fillStyle = '#090d16';
-      ctx.fillText(tierLabel, W - pad - tw + 11, y + 18);
-
-      // Decorative divider
-      y += 38;
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
-      ctx.fillRect(pad, y, innerW, 2);
-      y += 14;
-
-      // 3. Hero Card Stage (Left: Avatar/Pixel Sprite | Right: Name, Epithet, Domain, Element, One-liner)
-      const artSize = 172;
-      if (avatarImg) {
-        ctx.save();
-        drawRoundedRect(ctx, pad, y, artSize, artSize, 8);
-        ctx.clip();
-        const side = Math.min(avatarImg.width, avatarImg.height);
-        ctx.drawImage(
-          avatarImg,
-          (avatarImg.width - side) / 2,
-          (avatarImg.height - side) / 2,
-          side,
-          side,
-          pad,
-          y,
-          artSize,
-          artSize
-        );
-        ctx.restore();
-      } else {
-        drawPixelSpriteOnCanvas(ctx, card, pad, y, artSize, artSize, elem1.main, elem2.main, artVariant);
-      }
-      ctx.strokeStyle = elem1.main;
-      ctx.lineWidth = 3;
-      drawRoundedRect(ctx, pad, y, artSize, artSize, 8);
-      ctx.stroke();
-
-      // Right Hero Identity Details
-      const rx = pad + artSize + 18;
-      const rw = innerW - artSize - 18;
-
-      // Badges Row: Market Domain + Element + Captured
-      let bx = rx;
-      const badges = [
-        { text: domCode, bg: domStyle.bg, border: domStyle.color, fg: '#ffffff' },
-        { text: card.primary_type, bg: elem1.deep, border: elem1.main, fg: '#ffffff' },
-      ];
-      if (card.secondary_type) {
-        badges.push({ text: card.secondary_type, bg: elem2.deep, border: elem2.main, fg: '#ffffff' });
-      }
-      if (card.is_captured) {
-        badges.push({ text: '已捕获', bg: '#064e3b', border: '#34d399', fg: '#6ee7b7' });
-      }
-      ctx.font = `800 11.5px ${FONT_STACK}`;
-      badges.forEach((b) => {
-        const bw = ctx.measureText(b.text).width + 14;
-        if (bx + bw <= W - pad) {
-          drawRoundedRect(ctx, bx, y + 2, bw, 22, 3);
-          ctx.fillStyle = b.bg;
-          ctx.fill();
-          ctx.strokeStyle = b.border;
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.fillStyle = b.fg;
-          ctx.fillText(b.text, bx + 7, y + 17);
-          bx += bw + 6;
+      setRenderError('');
+      try {
+        let avatarImg: HTMLImageElement | null = null;
+        if (card.avatar_data_url) {
+          avatarImg = await loadCorsSafeImage(card.avatar_data_url);
         }
-      });
+        if (cancelled) return;
 
-      // Username + HP
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `900 26px ${FONT_STACK}`;
-      ctx.fillText(card.username.slice(0, 12), rx, y + 58);
-
-      const hpStr = `HP ${card.rarity_detail?.hp || 180}`;
-      ctx.font = `900 15px ${MONO_STACK}`;
-      const hpW = ctx.measureText(hpStr).width;
-      ctx.fillStyle = '#fbbf24';
-      ctx.fillText(hpStr, W - pad - hpW, y + 56);
-
-      // Epithet
-      ctx.fillStyle = elem1.main;
-      ctx.font = `800 14px ${FONT_STACK}`;
-      ctx.fillText(`「${card.title_epithet}」`, rx, y + 84);
-
-      // One-liner wrapped
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = `12.5px ${FONT_STACK}`;
-      const olLines = wrapChineseLines(ctx, card.one_liner || '', rw, 3);
-      olLines.forEach((line, idx) => {
-        ctx.fillText(line, rx, y + 108 + idx * 19);
-      });
-
-      // Stars & Habitat
-      const stars = '★'.repeat(card.tier_meta?.stars || 3);
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = `700 13px ${FONT_STACK}`;
-      ctx.fillText(stars, rx, y + 168);
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = `11px ${MONO_STACK}`;
-      ctx.fillText(`活跃 ${card.active_span || '量化小论坛'}`, rx + 82, y + 167);
-
-      y += artSize + 20;
-
-      // 4. Module 1: Gold/Silver Hulu & Seed Medals (with Sovereign Role Bonus!)
-      if (modules.showHuluStats) {
-        drawRoundedRect(ctx, pad, y, innerW, 92, 8);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-        ctx.fill();
-        ctx.strokeStyle = roleMeta ? roleMeta.color : 'rgba(251, 191, 36, 0.45)';
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-
-        const colW = (innerW - 24) / 3;
-        const boxes = [
-          { label: '历史金葫芦 (1金=100银)', val: `${goldCnt} 金`, color: '#fbbf24', icon: 'gold' as const },
-          { label: `历史银葫芦 (共${totalSilver}银)`, val: goldCnt > 0 ? `${silverRem} 银` : `${totalSilver} 银`, color: '#e2e8f0', icon: 'silver' as const },
-          { label: '累计收获葫芦籽', val: `${stats.total_votes} 籽`, color: '#4ade80', icon: 'seed' as const },
-        ];
-        boxes.forEach((box, idx) => {
-          const bx0 = pad + 12 + idx * colW;
-          if (box.icon === 'seed') drawMiniSeedIcon(ctx, bx0 + 18, y + 36);
-          else drawMiniHuluIcon(ctx, bx0 + 18, y + 36, box.icon);
-          ctx.fillStyle = '#94a3b8';
-          ctx.font = `700 10.5px ${FONT_STACK}`;
-          ctx.fillText(box.label, bx0 + 34, y + 27);
-          ctx.fillStyle = box.color;
-          ctx.font = `900 20px ${MONO_STACK}`;
-          ctx.fillText(box.val, bx0 + 34, y + 52);
-        });
-
-        ctx.fillStyle = '#7dd3fc';
-        ctx.font = `700 11px ${MONO_STACK}`;
-        ctx.fillText(
-          `声望核算：${card.rarity_detail?.formula_text || ''}  ·  PWR ${card.rarity_detail?.power_score || 0}`,
-          pad + 14,
-          y + 79
-        );
-
-        y += 108;
-      }
-
-      // 5. Module 2: 6D Radar Hexagon
-      if (modules.showRadar) {
-        drawRoundedRect(ctx, pad, y, innerW, 208, 8);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(148,163,184,0.22)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // Left: Radar chart; Right: Ability & Quirk
-        const cx = pad + 126;
-        const cy = y + 106;
-        const rad = 64;
-
-        [0.34, 0.67, 1].forEach((sc) => {
-          ctx.beginPath();
-          RADAR_LABELS.forEach((_, i) => {
-            const ang = -Math.PI / 2 + (i * Math.PI) / 3;
-            const px = cx + rad * sc * Math.cos(ang);
-            const py = cy + rad * sc * Math.sin(ang);
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          });
-          ctx.closePath();
-          ctx.strokeStyle = 'rgba(148,163,184,0.24)';
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        });
-
-        ctx.beginPath();
-        RADAR_LABELS.forEach((ax, i) => {
-          const ang = -Math.PI / 2 + (i * Math.PI) / 3;
-          const v = Math.max(20, Math.min(100, Number(card.radar?.[ax.key] ?? 70))) / 100;
-          const px = cx + rad * v * Math.cos(ang);
-          const py = cy + rad * v * Math.sin(ang);
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-
-          const lx = cx + (rad + 24) * Math.cos(ang);
-          const ly = cy + (rad + 20) * Math.sin(ang);
-          ctx.fillStyle = '#cbd5e1';
-          ctx.font = `700 10.5px ${FONT_STACK}`;
-          ctx.textAlign = 'center';
-          ctx.fillText(`${ax.label} ${Math.round(v * 100)}`, lx, ly + 4);
-        });
-        ctx.textAlign = 'left';
-        ctx.closePath();
-        ctx.fillStyle = `${elem1.main}44`;
-        ctx.fill();
-        ctx.strokeStyle = elem1.main;
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
-
-        // Right column: Ability + Quirk
-        const tx = pad + 260;
-        const tw2 = innerW - 274;
-        ctx.fillStyle = elem1.main;
-        ctx.font = `900 13px ${FONT_STACK}`;
-        ctx.fillText(`✦ 专属特性 · ${card.ability_name}`, tx, y + 36);
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = `12px ${FONT_STACK}`;
-        wrapChineseLines(ctx, card.ability_desc || '', tw2, 3).forEach((ln, i) => {
-          ctx.fillText(ln, tx, y + 58 + i * 19);
-        });
-
-        ctx.fillStyle = '#fbbf24';
-        ctx.font = `900 13px ${FONT_STACK}`;
-        ctx.fillText(`✦ 社区印记 · ${card.quirk_name}`, tx, y + 128);
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = `12px ${FONT_STACK}`;
-        wrapChineseLines(ctx, card.quirk_desc || '', tw2, 3).forEach((ln, i) => {
-          ctx.fillText(ln, tx, y + 150 + i * 19);
-        });
-
-        y += 224;
-      }
-
-      // 6. Module 3: Signature Moves (Top 3)
-      if (modules.showMoves && (card.signature_moves || []).length > 0) {
-        const moves = card.signature_moves.slice(0, 3);
-        const blockH = 34 + moves.length * 56;
-        drawRoundedRect(ctx, pad, y, innerW, blockH, 8);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(56,189,248,0.28)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        ctx.fillStyle = '#38bdf8';
-        ctx.font = `900 12.5px ${FONT_STACK}`;
-        ctx.fillText('⚔ 招牌代表作招式', pad + 14, y + 23);
-
-        moves.forEach((mv, idx) => {
-          const my = y + 36 + idx * 56;
-          drawRoundedRect(ctx, pad + 12, my, innerW - 24, 48, 5);
-          ctx.fillStyle = 'rgba(6, 10, 20, 0.78)';
-          ctx.fill();
-          const mc = (ELEMENT_COLORS[mv.element] || elem1).main;
-          ctx.fillStyle = mc;
-          ctx.fillRect(pad + 12, my, 4, 48);
-
-          ctx.fillStyle = '#ffffff';
-          ctx.font = `800 13px ${FONT_STACK}`;
-          ctx.fillText(`[${mv.element}] ${mv.move_name.slice(0, 22)}`, pad + 24, my + 20);
-
-          ctx.fillStyle = '#fbbf24';
-          ctx.font = `800 11.5px ${MONO_STACK}`;
-          const pl = mv.power_label || `${mv.votes}籽`;
-          const pw = ctx.measureText(pl).width;
-          ctx.fillText(pl, W - pad - 22 - pw, my + 20);
-
-          ctx.fillStyle = '#94a3b8';
-          ctx.font = `11.5px ${FONT_STACK}`;
-          const eff = wrapChineseLines(ctx, mv.effect || '', innerW - 48, 1)[0] || '';
-          ctx.fillText(eff, pad + 24, my + 39);
-        });
-
-        y += blockH + 14;
-      }
-
-      // 7. Module 4: 24h Bio-Clock Histogram
-      if (modules.showBioClock) {
-        drawRoundedRect(ctx, pad, y, innerW, 96, 8);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(129,140,248,0.35)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        ctx.fillStyle = '#c7d2fe';
-        ctx.font = `900 12.5px ${FONT_STACK}`;
-        ctx.fillText(`⏰ 24小时发帖生物钟 · ${card.chrono_label}`, pad + 14, y + 23);
-
-        const hist = Array.isArray(card.hour_hist) && card.hour_hist.length === 24 ? card.hour_hist : new Array(24).fill(0);
-        const maxV = Math.max(1, ...hist);
-        const barW = (innerW - 28 - 23 * 3) / 24;
-        hist.forEach((cnt, hr) => {
-          const bh = cnt === 0 ? 4 : Math.max(8, Math.round((cnt / maxV) * 44));
-          const bx0 = pad + 14 + hr * (barW + 3);
-          const by0 = y + 76 - bh;
-          ctx.fillStyle = cnt === 0 ? 'rgba(148,163,184,0.2)' : hr <= 4 || hr === 23 ? '#818cf8' : elem1.main;
-          ctx.fillRect(bx0, by0, barW, bh);
-        });
-        ctx.fillStyle = '#64748b';
-        ctx.font = `10px ${MONO_STACK}`;
-        ['00h', '06h', '12h', '18h', '23h'].forEach((lbl, idx) => {
-          ctx.fillText(lbl, pad + 14 + idx * ((innerW - 50) / 4), y + 90);
-        });
-        y += 112;
-      }
-
-      // 8. Module 5: Social Guide Excerpt & Icebreaker
-      if (modules.showSocialGuide && guideLines.length > 0) {
-        const gh = 42 + guideLines.length * 20 + (iceTip.length > 0 ? 14 + iceTip.length * 19 : 0);
-        drawRoundedRect(ctx, pad, y, innerW, gh, 8);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(52,211,153,0.35)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        ctx.fillStyle = '#34d399';
-        ctx.font = `900 12.5px ${FONT_STACK}`;
-        ctx.fillText('📖 大神社交攻略节选', pad + 14, y + 23);
-
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = `12.5px ${FONT_STACK}`;
-        guideLines.forEach((ln, i) => {
-          ctx.fillText(ln, pad + 14, y + 45 + i * 20);
-        });
-        if (iceTip.length > 0) {
-          const iy = y + 45 + guideLines.length * 20 + 8;
-          ctx.fillStyle = '#fde047';
-          ctx.font = `700 12px ${FONT_STACK}`;
-          iceTip.forEach((ln, i) => {
-            ctx.fillText(ln, pad + 14, iy + i * 19);
-          });
+        let dims = paintPosterCanvas(canvas, card, modules, avatarImg, foilCraft, artVariant);
+        let dataUrl = '';
+        try {
+          dataUrl = canvas.toDataURL('image/png');
+        } catch {
+          // If an external avatar URL tainted the canvas, seamlessly fall back to pixel sprite
+          dims = paintPosterCanvas(canvas, card, modules, null, foilCraft, artVariant);
+          dataUrl = canvas.toDataURL('image/png');
         }
-        y += gh + 14;
+        if (cancelled) return;
+
+        const blob = dataUrlToBlob(dataUrl);
+        setPreviewDataUrl(dataUrl);
+        setPreviewBlob(blob);
+        setPosterDims({ w: dims.width, h: dims.height });
+      } catch (err) {
+        if (!cancelled) {
+          setRenderError(err instanceof Error ? err.message : '海报画布生成异常，请重试');
+        }
+      } finally {
+        if (!cancelled) setRendering(false);
       }
-
-      // 9. Module 6: Original Quote
-      if (modules.showQuote && quoteLines.length > 0) {
-        const qh = 22 + quoteLines.length * 20;
-        drawRoundedRect(ctx, pad, y, innerW, qh, 6);
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-        ctx.fill();
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(pad, y, 4, qh);
-
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = `italic 12.5px ${FONT_STACK}`;
-        quoteLines.forEach((ln, i) => {
-          ctx.fillText(ln, pad + 14, y + 19 + i * 20);
-        });
-        y += qh + 12;
-      }
-
-      // 10. Viral Footer Watermark Strip
-      const fy = H - 56;
-      ctx.fillStyle = 'rgba(255,255,255,0.1)';
-      ctx.fillRect(pad, fy, innerW, 1.5);
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `900 15px ${FONT_STACK}`;
-      ctx.fillText('🌈 彩虹小图鉴', pad, fy + 25);
-
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = `700 11.5px ${FONT_STACK}`;
-      const slogan = '去成为量化社交大师吧！捕获论坛里的每一位量化宝贝';
-      const sw = ctx.measureText(slogan).width;
-      ctx.fillText(slogan, W - pad - sw, fy + 24);
-
-      setRendering(false);
     };
 
     renderPoster();
@@ -815,66 +1006,251 @@ export default function SharePosterModal({
     };
   }, [card, modules, foilCraft, artVariant]);
 
-  const handleCopyImageToClipboard = async () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+  const tryBrowserClipboardWrite = async (): Promise<boolean> => {
+    if (!previewBlob) return false;
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return false;
     try {
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-      if (!blob) throw new Error('图片生成失败');
-      if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
-        throw new Error('当前内嵌环境限制图片写入剪贴板，已为你切换下载 PNG');
-      }
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      playShutterSnap();
-      setCopiedOk(true);
-      setTimeout(() => setCopiedOk(false), 2800);
-      onNotify('✅ 高清晒卡图片已复制到剪贴板！去微信或论坛直接 Cmd+V 粘贴即可');
+      // Pass pre-built blob synchronously inside click handler to preserve Safari/WebKit user gesture!
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': previewBlob })]);
+      return true;
     } catch {
-      // Graceful fallback: trigger PNG download so user never gets stuck
-      handleDownloadPng();
-      onNotify('当前窗口受剪贴板权限限制，已为你直接下载高清 PNG 图片！');
+      return false;
     }
   };
 
-  const handleDownloadPng = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    playShutterSnap();
+  const triggerBrowserDownload = () => {
+    if (!previewBlob && !previewDataUrl) return;
     const link = document.createElement('a');
-    link.download = `彩虹小图鉴_${card.username}_${card.tier}.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
+    link.download = posterFilename;
+    if (previewBlob) {
+      const objUrl = URL.createObjectURL(previewBlob);
+      link.href = objUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+    } else {
+      link.href = previewDataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+  };
+
+  const invokeBackendExport = async (
+    copyToClipboard: boolean,
+    saveToDisk: boolean
+  ): Promise<PosterExportResult | null> => {
+    if (!onExportPosterPng || !previewDataUrl) return null;
+    try {
+      return await onExportPosterPng({
+        png_base64: previewDataUrl,
+        filename: posterFilename,
+        copy_to_clipboard: copyToClipboard,
+        save_to_disk: saveToDisk,
+      });
+    } catch {
+      // Some MCP hosts cap single tool-call payloads around ~1 MB; retry once at ~0.72x scale
+      const canvas = canvasRef.current;
+      const smaller = canvas ? downscaleCanvasDataUrl(canvas, 0.72) : null;
+      if (!smaller) throw new Error('主机限制了大体积图片传输，请尝试取消部分模块或右键预览图复制');
+      return await onExportPosterPng({
+        png_base64: smaller,
+        filename: posterFilename,
+        copy_to_clipboard: copyToClipboard,
+        save_to_disk: saveToDisk,
+      });
+    }
+  };
+
+  const handleCopyImageToClipboard = async () => {
+    if (!previewDataUrl || rendering || busyAction) return;
+    setBusyAction('copy');
+    setInlineFeedback(null);
+    try {
+      // In Web browser mode, try direct browser Clipboard API synchronously first (zero round-trip)
+      if (runtimeMode === 'web') {
+        const browserCopied = await tryBrowserClipboardWrite();
+        if (browserCopied) {
+          playShutterSnap();
+          setCopiedOk(true);
+          window.setTimeout(() => setCopiedOk(false), 3000);
+          const msg = '✅ 高清晒卡图已复制到剪贴板！去微信或论坛直接 Cmd+V / Ctrl+V 粘贴即可';
+          setInlineFeedback({ kind: 'ok', text: msg });
+          onNotify(msg);
+          return;
+        }
+      }
+
+      // In MCP App sandboxed iframe (Antigravity / ZCode / Cursor / Claude) OR browser fallback:
+      // use local Python backend to write genuine PNG directly into the OS system clipboard + exports/!
+      if (onExportPosterPng) {
+        const res = await invokeBackendExport(true, true);
+        if (res?.ok && res.copied) {
+          playShutterSnap();
+          setCopiedOk(true);
+          window.setTimeout(() => setCopiedOk(false), 3000);
+          const msg = '✅ 已写入系统剪贴板！直接去微信或论坛 Cmd+V 粘贴即可';
+          setInlineFeedback({ kind: 'ok', text: msg, savedPath: res.saved_path });
+          onNotify(msg);
+          return;
+        }
+        // Backend saved PNG but OS clipboard command unavailable -> also try browser clipboard once
+        const browserRetry = await tryBrowserClipboardWrite();
+        if (browserRetry) {
+          playShutterSnap();
+          setCopiedOk(true);
+          window.setTimeout(() => setCopiedOk(false), 3000);
+          const msg = '✅ 高清晒卡图已复制到剪贴板！去微信或论坛直接 Cmd+V 粘贴即可';
+          setInlineFeedback({ kind: 'ok', text: msg, savedPath: res?.saved_path });
+          onNotify(msg);
+          return;
+        }
+        if (res?.ok && res.saved_path) {
+          playShutterSnap();
+          const msg = '系统剪贴板暂不可用，已保存高清 PNG 到本地目录（也可直接右键预览图 → 复制图像）';
+          setInlineFeedback({ kind: 'warn', text: msg, savedPath: res.saved_path });
+          onNotify(msg);
+          return;
+        }
+        if (res?.error) {
+          setInlineFeedback({ kind: 'err', text: `导出失败：${res.error}` });
+          onNotify(res.error, 'err');
+          return;
+        }
+      }
+
+      // Standalone preview fallback (no backend bridge)
+      const fallbackCopied = await tryBrowserClipboardWrite();
+      if (fallbackCopied) {
+        playShutterSnap();
+        setCopiedOk(true);
+        window.setTimeout(() => setCopiedOk(false), 3000);
+        const msg = '✅ 高清晒卡图已复制到剪贴板！';
+        setInlineFeedback({ kind: 'ok', text: msg });
+        onNotify(msg);
+      } else {
+        triggerBrowserDownload();
+        const msg = '当前窗口受剪贴板权限限制，已尝试触发 PNG 下载（也可右键预览图 → 复制图像）';
+        setInlineFeedback({ kind: 'warn', text: msg });
+        onNotify(msg);
+      }
+    } catch (err) {
+      const browserLastChance = await tryBrowserClipboardWrite();
+      if (browserLastChance) {
+        playShutterSnap();
+        setCopiedOk(true);
+        window.setTimeout(() => setCopiedOk(false), 3000);
+        const msg = '✅ 高清晒卡图已复制到剪贴板！去微信或论坛直接 Cmd+V 粘贴即可';
+        setInlineFeedback({ kind: 'ok', text: msg });
+        onNotify(msg);
+      } else {
+        const msg = err instanceof Error ? err.message : '复制图片失败，请右键预览图复制或点击保存 PNG';
+        setInlineFeedback({ kind: 'err', text: msg });
+        onNotify(msg, 'err');
+      }
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDownloadPng = async () => {
+    if (!previewDataUrl || rendering || busyAction) return;
+    setBusyAction('save');
+    setInlineFeedback(null);
+    try {
+      let savedPath: string | null | undefined = null;
+      if (onExportPosterPng) {
+        const res = await invokeBackendExport(false, true);
+        if (res?.ok) {
+          savedPath = res.saved_path;
+        } else if (res?.error) {
+          setInlineFeedback({ kind: 'err', text: `保存失败：${res.error}` });
+          onNotify(res.error, 'err');
+          return;
+        }
+      }
+      if (runtimeMode === 'web' || !onExportPosterPng) {
+        triggerBrowserDownload();
+      }
+      playShutterSnap();
+      const msg = savedPath
+        ? '✅ 高清 PNG 海报已保存到本地导出目录！'
+        : '✅ 已触发高清 PNG 图片下载！';
+      setInlineFeedback({ kind: 'ok', text: msg, savedPath });
+      onNotify(savedPath ? `${msg} ${savedPath}` : msg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '保存 PNG 失败';
+      setInlineFeedback({ kind: 'err', text: msg });
+      onNotify(msg, 'err');
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const toggleMod = (key: keyof ShareModules) => {
     playPixelClick();
+    setInlineFeedback(null);
     setModules((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-3 sm:p-4">
-      <div className="max-w-4xl w-full max-h-[92vh] bg-slate-950 border-4 border-amber-400 shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-2 sm:p-4">
+      <div className="max-w-4xl w-full max-h-[94vh] bg-slate-950 border-4 border-amber-400 shadow-2xl flex flex-col overflow-hidden">
+        {/* Hidden high-DPI renderer canvas */}
+        <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
+
         {/* Header */}
-        <div className="px-4 py-3 bg-slate-900 border-b-2 border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ImageIcon className="w-4 h-4 text-amber-400" />
-            <h3 className="font-black text-sm sm:text-base text-white">
+        <div className="px-3.5 py-2.5 bg-slate-900 border-b-2 border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <ImageIcon className="w-4 h-4 text-amber-400 shrink-0" />
+            <h3 className="font-black text-xs sm:text-base text-white truncate">
               晒卡分享图工坊 · 自由定制模块，一键复制到剪贴板
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white cursor-pointer"
+            className="text-slate-400 hover:text-white cursor-pointer shrink-0 p-0.5"
+            aria-label="关闭晒卡工坊"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Body: Left Module Selector + Right Live High-Res Preview */}
-        <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-          {/* Left Controls */}
-          <div className="md:col-span-5 space-y-3">
+        {/* Inline Feedback Banner (always visible inside modal, never buried behind backdrop!) */}
+        {inlineFeedback && (
+          <div
+            className={`px-3.5 py-2 border-b-2 text-xs font-bold flex flex-col gap-0.5 shrink-0 ${
+              inlineFeedback.kind === 'ok'
+                ? 'bg-emerald-950/90 border-emerald-500/70 text-emerald-100'
+                : inlineFeedback.kind === 'warn'
+                ? 'bg-amber-950/90 border-amber-500/70 text-amber-100'
+                : 'bg-red-950/90 border-red-500/70 text-red-100'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span>{inlineFeedback.text}</span>
+              <button
+                type="button"
+                onClick={() => setInlineFeedback(null)}
+                className="text-white/70 hover:text-white cursor-pointer text-[11px] shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+            {inlineFeedback.savedPath && (
+              <div className="text-[10.5px] font-mono text-white/80 break-all">
+                本地路径：{inlineFeedback.savedPath}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Body: Preview first on narrow 418px sidepane; Left controls + Right preview on desktop */}
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
+          {/* Controls Column */}
+          <div className="order-2 md:order-1 md:col-span-5 space-y-3">
             <div className="p-3 bg-slate-900 border-2 border-slate-800 space-y-2">
               <div className="text-[11px] font-mono text-amber-300 font-bold">QUICK PRESET · 快捷模版</div>
               <div className="grid grid-cols-2 gap-2">
@@ -928,19 +1304,29 @@ export default function SharePosterModal({
               </div>
             </div>
 
-            {/* Primary Viral Action: 1-Click Copy PNG Image directly to Clipboard! */}
-            <div className="space-y-2 pt-1">
+            {/* Primary Viral Actions */}
+            <div className="space-y-2 pt-0.5">
               <button
                 type="button"
                 onClick={handleCopyImageToClipboard}
-                disabled={rendering}
-                className={`w-full dex-key py-3 px-4 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer ${
+                disabled={rendering || !previewDataUrl || busyAction !== null}
+                className={`w-full dex-key py-3 px-4 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
                   copiedOk ? 'dex-key-captured' : 'dex-key-gold'
                 }`}
               >
-                {copiedOk ? <Check className="w-4 h-4" /> : <ClipboardCopy className="w-4 h-4" />}
+                {busyAction === 'copy' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : copiedOk ? (
+                  <Check className="w-4 h-4" />
+                ) : (
+                  <ClipboardCopy className="w-4 h-4" />
+                )}
                 <span>
-                  {copiedOk ? '已写入剪贴板！去微信/论坛 Cmd+V 吧' : '复制高清图片到剪贴板'}
+                  {busyAction === 'copy'
+                    ? '正在写入高清图片到剪贴板...'
+                    : copiedOk
+                    ? '已写入剪贴板！去微信/论坛 Cmd+V 吧'
+                    : '复制高清图片到剪贴板'}
                 </span>
               </button>
 
@@ -948,10 +1334,15 @@ export default function SharePosterModal({
                 <button
                   type="button"
                   onClick={handleDownloadPng}
-                  className="dex-key py-2 px-3 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  disabled={rendering || !previewDataUrl || busyAction !== null}
+                  className="dex-key py-2 px-3 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  <Download className="w-3.5 h-3.5 text-sky-400" />
-                  <span>保存高清 PNG</span>
+                  {busyAction === 'save' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5 text-sky-400" />
+                  )}
+                  <span>{busyAction === 'save' ? '保存中...' : '保存高清 PNG'}</span>
                 </button>
                 <button
                   type="button"
@@ -967,16 +1358,69 @@ export default function SharePosterModal({
             </div>
           </div>
 
-          {/* Right Live 2x Retina Poster Preview */}
-          <div className="md:col-span-7 flex flex-col items-center gap-2 bg-black/55 border-2 border-slate-800 p-3 max-h-[74vh] overflow-y-auto">
-            <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>2× Retina 高清实时预览（勾选左侧模块即时更新）</span>
+          {/* Live Rendered PNG <img> Preview Column (First on narrow sidepane!) */}
+          <div className="order-1 md:order-2 md:col-span-7 flex flex-col items-center gap-2 bg-black/55 border-2 border-slate-800 p-2.5 sm:p-3 md:max-h-[74vh] md:overflow-y-auto">
+            <div className="w-full flex items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>
+                  {rendering
+                    ? '正在生成 2× 高清海报...'
+                    : posterDims
+                    ? `2× 高清 PNG (${posterDims.w}×${posterDims.h})`
+                    : '实时高清预览'}
+                </span>
+              </span>
+              <span className="text-[10px] text-emerald-300/90 shrink-0">支持右键复制图像</span>
             </div>
-            <canvas
-              ref={canvasRef}
-              className="w-full max-w-[440px] h-auto shadow-2xl border border-white/15"
-            />
+
+            {renderError ? (
+              <div className="w-full p-4 bg-red-950/60 border border-red-500/60 text-xs text-red-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+                <span>{renderError}</span>
+              </div>
+            ) : previewDataUrl ? (
+              <img
+                src={previewDataUrl}
+                alt={`${card.username} 彩虹小图鉴晒卡海报`}
+                className="w-full max-w-[440px] h-auto shadow-2xl border border-white/15 select-auto"
+              />
+            ) : (
+              <div className="w-full py-16 flex flex-col items-center justify-center gap-2 text-xs text-slate-400 font-mono">
+                <Loader2 className="w-5 h-5 animate-spin text-amber-400" />
+                <span>GENERATING POSTER...</span>
+              </div>
+            )}
+
+            {/* Quick action shortcut visible right beneath preview on narrow sidepane (<768px) */}
+            <div className="w-full grid grid-cols-2 gap-2 md:hidden pt-1">
+              <button
+                type="button"
+                onClick={handleCopyImageToClipboard}
+                disabled={rendering || !previewDataUrl || busyAction !== null}
+                className={`dex-key py-2 px-2.5 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                  copiedOk ? 'dex-key-captured' : 'dex-key-gold'
+                }`}
+              >
+                {busyAction === 'copy' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : copiedOk ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <ClipboardCopy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedOk ? '已复制图片！' : '复制图片'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPng}
+                disabled={rendering || !previewDataUrl || busyAction !== null}
+                className="dex-key py-2 px-2.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-400" />
+                <span>保存 PNG</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
