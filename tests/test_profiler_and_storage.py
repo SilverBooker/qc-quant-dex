@@ -1,0 +1,160 @@
+"""Unit tests for profiler, 24h bio-clock, dual-card synergy, storage, and exporter."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from qc_quant_dex.config import compute_rarity, format_hulu_breakdown
+from qc_quant_dex.exporter import export_dex_collection, render_forum_share_markdown
+from qc_quant_dex.profiler import (
+    build_auto_profile,
+    compute_synergy,
+    extract_bio_clock,
+    infer_elements,
+    infer_market_domain,
+    is_water_reply,
+)
+from qc_quant_dex.storage import QuantDexStorage
+
+
+def test_bio_clock_detects_late_night_chronotype() -> None:
+    threads = [
+        {"id": "1", "created_at": "2026-01-07T01:26:34+08:00"},
+        {"id": "2", "created_at": "2026-07-22T01:52:51+08:00"},
+        {"id": "3", "created_at": "2025-07-21T02:44:51+08:00"},
+        {"id": "4", "created_at": "2025-06-23T03:18:46+08:00"},
+        {"id": "5", "created_at": "2025-08-17T19:35:15+08:00"},
+    ]
+    clock = extract_bio_clock(threads)
+    assert clock["hour_hist"][1] == 2
+    assert clock["hour_hist"][2] == 1
+    assert clock["hour_hist"][3] == 1
+    assert "深夜修仙" in clock["chrono_label"]
+    assert clock["active_span"] == "2025.06 — 2026.07"
+
+
+def test_infer_elements_and_water_reply_filter() -> None:
+    threads = [
+        {"id": "10", "title": "B圈选币回测框架-非侵入式polars加速外挂", "vote_count": 100, "is_essence": True},
+        {"id": "11", "title": "【策略分享】窜天猴：低相关防守型空头策略", "vote_count": 30, "is_essence": False},
+    ]
+    p, s = infer_elements(threads)
+    assert p == "工程系"
+    assert s == "空头系"
+
+    assert is_water_reply("666")
+    assert is_water_reply("太强了，老板！")
+    assert not is_water_reply("我在用这个方法实盘时发现给过滤因子也加上钩子，空头回撤能显著降低。")
+
+
+def test_seed_hulu_five_tier_rarity_ladder() -> None:
+    # Hulu-dominant rarity: PWR = hulus * 10 + round(votes * 0.2)
+    assert compute_rarity(2060, 291)["code"] == "UR"
+    assert compute_rarity(1427, 130)["code"] == "SSR"
+    assert compute_rarity(1427, 130)["hulu_short"] == "1金30银"
+    hb = format_hulu_breakdown(130)
+    assert hb["gold"] == 1 and hb["silver"] == 30 and hb["total_silver"] == 130
+    assert compute_rarity(300, 35)["code"] == "SR"
+    assert compute_rarity(80, 10)["code"] == "R"
+    assert compute_rarity(18, 0)["code"] == "N"
+
+    # Market domain inference (A股 / B圈 / 科学家 / AB双修 / B科双修 / A科双修 / AB科三修) + homework exclusion!
+    assert infer_market_domain([{"title": "A股小市值选股与北交所ETF轮动", "category_name": "选股"}])[0] == "A股"
+    assert infer_market_domain([{"title": "B圈永续合约资金费率与选币空头", "category_name": "中性船队"}])[0] == "B圈"
+    assert infer_market_domain([{"title": "科学家船队：大模型Agent自动化投研", "category_name": "科学家船队"}])[0] == "科学家"
+    # Homework A-share post should NOT turn a pure B圈 author into AB双修!
+    assert infer_market_domain([
+        {"title": "B圈马代策略查看器升级", "vote_count": 373, "hulu_count": 18, "is_essence": True},
+        {"title": "B圈选币Polars加速外挂", "vote_count": 100, "hulu_count": 22, "is_essence": True},
+        {"title": "保温杯错期多空外挂", "vote_count": 239, "hulu_count": 22, "is_essence": True},
+        {"title": "【测试同学-任务2】基于AH价差与小市值轮动策略", "vote_count": 5, "hulu_count": 0, "is_essence": False, "category_name": "风火轮动-1期"},
+    ])[0] == "B圈"
+    # Genuine AB双修 (2+ A股 & 2+ B圈 substantive posts)
+    assert infer_market_domain([
+        {"title": "古法中性选币动量策略", "vote_count": 900, "hulu_count": 40, "is_essence": True},
+        {"title": "B圈中性鸡尾酒策略", "vote_count": 400, "hulu_count": 28, "is_essence": True},
+        {"title": "大A量化最靓的仔——成交额因子", "vote_count": 350, "hulu_count": 28, "is_essence": True},
+        {"title": "赚大A的钱——流动性择时", "vote_count": 250, "hulu_count": 25, "is_essence": True},
+    ])[0] == "AB双修"
+
+
+def test_auto_profile_truncation_label_and_storage_export(tmp_path: Path) -> None:
+    store = QuantDexStorage(tmp_path / "dex.db")
+    # Default starter preset NO.005091 邢不行 is auto-seeded as UR Founder
+    seeded = store.list_profiles()
+    assert len(seeded) == 1
+    assert seeded[0]["author_id"] == "5091"
+    assert seeded[0]["dex_no"] == "NO.005091"
+    assert seeded[0]["tier"] == "UR"
+    assert seeded[0]["special_role"] == "founder"
+    assert seeded[0]["market_domain"] == "AB双修"
+    assert len((seeded[0].get("social_guide") or {}).get("overview", "")) > 120
+
+    # Avatar persistence and slim-snapshot stripping
+    updated_av = store.update_avatar("5091", "data:image/png;base64,iVBORw0KGgo=")
+    assert updated_av is not None and updated_av["avatar_data_url"].startswith("data:image/png")
+    slim = store.list_profiles(include_avatar=False)
+    assert slim[0]["has_avatar"] is True
+    assert slim[0]["avatar_data_url"] == ""
+
+    sample_threads = [
+        {
+            "id": "39527",
+            "title": "【4w字长文】深入浅出-保温杯：选币因子挖掘方法论",
+            "created_at": "2024-04-10T10:20:00+08:00",
+            "vote_count": 820,
+            "hulu_count": 35,
+            "is_essence": True,
+            "category": {"id": 1, "name": "策略分享会"},
+            "snippet": "系统梳理选币因子构造、算子组合与防过拟合框架。",
+        },
+        {
+            "id": "41200",
+            "title": "截面动量因子分箱与IC衰减复盘",
+            "created_at": "2025-02-14T11:05:00+08:00",
+            "vote_count": 210,
+            "hulu_count": 12,
+            "is_essence": True,
+            "category": {"id": 1, "name": "策略分享会"},
+            "snippet": "探讨不同持仓周期下的RankIC衰减。",
+        },
+    ]
+    auto_card = build_auto_profile(
+        author_id="10086",
+        username="测试因子大佬",
+        threads=sample_threads,
+        has_more_sample=True,
+    )
+    assert auto_card["sample_stats"]["sample_threads_label"] == "2+"
+    # 47 hulus * 10 + 1030 * 0.2 = 676 -> SR
+    assert auto_card["tier"] == "SR"
+    store.upsert_profile(auto_card)
+
+    # AI deep upgrade preserves factual sample_stats & hour_hist & authoritative rarity
+    upgraded = store.upsert_profile({
+        "author_id": "10086",
+        "username": "测试因子大佬",
+        "title_epithet": "元因子布道师",
+        "tier": "SR",
+        "primary_type": "多因子系",
+        "secondary_type": "布道系",
+        "analysis_depth": "ai_deep",
+        "one_liner": "擅长用四万字长文把因子底层逻辑讲透的方法论导师。",
+        "ability_name": "元因子拆解",
+        "ability_desc": "从算子本质审视量价特征。",
+    })
+    assert upgraded["sample_stats"]["total_votes"] == 1030
+    assert upgraded["tier"] == "SR"
+    assert sum(upgraded["hour_hist"]) == 2
+
+    synergy = compute_synergy(seeded[0], upgraded)
+    assert len(synergy["roadmap"]) >= 3
+
+    exp = export_dex_collection([seeded[0], upgraded], fmt="both", output_dir=str(tmp_path / "out"))
+    assert exp["ok"] is True
+    assert exp["exported_count"] == 2
+    assert any(f.endswith(".html") for f in exp["files"])
+    assert any(f.endswith(".md") for f in exp["files"])
+    share_md = render_forum_share_markdown(upgraded)
+    assert "NO.010086" in share_md
+    assert "彩虹小图鉴" in share_md

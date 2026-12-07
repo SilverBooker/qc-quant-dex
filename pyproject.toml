@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "qc-quant-dex"
+version = "0.1.0"
+description = "量化小论坛封神图鉴：宝可梦图鉴风实战派人物卡、代表作技能、进化谱系与流派羁绊（支持 MCP App 与本地网页）"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=1.12.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+qc-quant-dex = "qc_quant_dex.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qc_quant_dex"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
