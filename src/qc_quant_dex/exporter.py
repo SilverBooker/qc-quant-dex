@@ -234,7 +234,7 @@ def render_forum_share_markdown(card: dict[str, Any]) -> str:
     lines = [
         f"### 🎴 【{APP_TITLE}】`{tier_code}` {stars} {card.get('dex_no', '')} · {card.get('username', '')}「{card.get('title_epithet', '')}」",
         f"> *{APP_SLOGAN}*",
-        f"- **稀有度核算**：`{tier_code} {tier_meta['label']}` ｜ 声望 **{rar.get('power_score', 0)}**（{stats.get('total_votes', 0)} 投籽 · 历史累计 {h_disp}）",
+        f"- **稀有度核算**：`{tier_code} {tier_meta['label']}` ｜ 声望 **{rar.get('power_score', 0)}**（{stats.get('total_votes', 0)} 投籽 · {rar.get('hulu_source_label', '可见帖统计')} {h_disp}）",
         f"- **流派与属性 / 生物钟**：{types_str} ｜ {card.get('chrono_label', '')} ｜ 常驻：{' / '.join(card.get('habitat_boards') or [])}",
         f"- **特性【{card.get('ability_name', '')}】**：{card.get('ability_desc', '')}",
     ]
@@ -410,7 +410,7 @@ def export_dex_collection(
         f"# {APP_TITLE}卡册",
         f"> {APP_SLOGAN}",
         "",
-        "| 稀有度 | 流派 | 图鉴编号 | 大神 | 称号 | 属性 | 投籽 / 历史累计葫芦 | 声望分 |",
+        "| 稀有度 | 流派 | 图鉴编号 | 大神 | 称号 | 属性 | 投籽 / 葫芦战绩 | 声望分 |",
         "| :---: | :---: | :--- | :--- | :--- | :--- | :--- | :---: |",
     ]
 

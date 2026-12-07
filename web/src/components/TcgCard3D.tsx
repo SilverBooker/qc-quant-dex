@@ -438,9 +438,11 @@ export default function TcgCard3D({
   );
   const hp = card.rarity_detail?.hp || 180;
   const stats = card.sample_stats || { total_votes: 0, total_hulus: 0, essence_count: 0 };
-  const totalSilver = stats.total_hulus || 0;
+  const totalSilver = card.rarity_detail?.hulus ?? (stats.total_hulus || 0);
   const goldCnt = card.rarity_detail?.gold_hulus ?? Math.floor(totalSilver / 100);
   const silverRem = card.rarity_detail?.silver_hulus ?? (totalSilver % 100);
+  const isCalibrated = Boolean(card.rarity_detail?.is_calibrated);
+  const huluSourceLabel = isCalibrated ? '主页核验' : '可见帖统计';
   const specialRole = (card.special_role && SOVEREIGN_FOIL_CRAFTS[card.special_role as SpecialRoleCode]
     ? (card.special_role as SpecialRoleCode)
     : null);
@@ -823,7 +825,7 @@ export default function TcgCard3D({
             >
               <span
                 className="inline-flex items-center gap-1 text-emerald-300 shrink-0 whitespace-nowrap"
-                title={`历史累计葫芦籽：${stats.total_votes} 颗`}
+                title={`可见帖累计葫芦籽：${stats.total_votes} 颗`}
               >
                 <PixelSeedIcon size={compact ? 11 : 13} />
                 <span>{stats.total_votes}</span>
@@ -834,7 +836,7 @@ export default function TcgCard3D({
               {goldCnt > 0 && (
                 <span
                   className="inline-flex items-center gap-0.5 text-amber-300 shrink-0 whitespace-nowrap"
-                  title={`历史累计金葫芦：${goldCnt} 个（1金=100银）`}
+                  title={`${huluSourceLabel}金葫芦：${goldCnt} 个（1金=100银）`}
                 >
                   <PixelHuluIcon kind="gold" size={compact ? 11 : 13} />
                   <span>{goldCnt}金</span>
@@ -844,7 +846,7 @@ export default function TcgCard3D({
               {(silverRem > 0 || goldCnt === 0) && (
                 <span
                   className="inline-flex items-center gap-0.5 text-slate-100 shrink-0 whitespace-nowrap"
-                  title={`历史累计折合 ${totalSilver} 银葫芦`}
+                  title={`${huluSourceLabel}折合 ${totalSilver} 银葫芦`}
                 >
                   <PixelHuluIcon kind="silver" size={compact ? 11 : 13} />
                   <span>{goldCnt > 0 ? `${silverRem}银` : `${totalSilver}银`}</span>
@@ -853,7 +855,7 @@ export default function TcgCard3D({
 
               {!compact && goldCnt > 0 && (
                 <span className="text-[9.5px] font-normal text-sky-300/90 shrink-0 whitespace-nowrap">
-                  (共{totalSilver}银)
+                  ({isCalibrated ? '✓核验' : `共${totalSilver}银`})
                 </span>
               )}
             </div>

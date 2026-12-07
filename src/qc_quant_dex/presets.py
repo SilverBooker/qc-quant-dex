@@ -42,7 +42,7 @@ def get_preset_profiles() -> list[dict[str, Any]]:
                 "gold_hulus": 0,
                 "silver_hulus": 7,
                 "max_single_votes": 539,
-                "scope_note": "历史累计获得葫芦（1金=100银）· 已统计 63+ 篇原创分享帖（创始人自带 UR 创世光环加成）",
+                "scope_note": "可见帖单帖统计（1金=100银）· 已统计 63+ 篇原创分享帖（创始人自带 UR 创世光环加成）",
             },
             "social_guide": {
                 "overview": (

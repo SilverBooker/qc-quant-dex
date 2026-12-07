@@ -342,7 +342,7 @@ def build_auto_social_guide(
     p1 = (
         f"{username} 是常驻 {boards_str} 的{domain_desc}实战派作者，擅长 {style_pair} 路线。"
         f"在当前可见的 {sample_threads_label} 篇主题帖样本（活跃跨度 {active_span}）中，"
-        f"历史累计收获 {total_votes} 投籽与 {hb['display']}，并产出 {essence_count} 篇精华帖，属于论坛里有扎实作品背书的代表性量化宝贝。"
+        f"可见帖单帖统计收获 {total_votes} 投籽与 {hb['display']}，并产出 {essence_count} 篇精华帖，属于论坛里有扎实作品背书的代表性量化宝贝。"
     )
     if top_move:
         p2 = (
@@ -613,7 +613,7 @@ def build_auto_profile(
             "silver_hulus": rarity_info["silver_hulus"],
             "max_single_votes": max_single_votes,
             "scope_note": (
-                f"历史累计获得葫芦（1金=100银）· 已统计 {count_label} 篇原创分享帖"
+                f"可见帖单帖统计（1金=100银；不含2024前老帖/非发帖颁奖）· 已统计 {count_label} 篇原创分享帖"
                 + (f"（已过滤 {homework_skipped} 篇作业贴）" if homework_skipped > 0 else "")
             ),
         },

@@ -313,7 +313,7 @@ class QuantDexService:
             "stats": {
                 **counts,
                 "filteredCount": len(out_profiles),
-                "scopeNote": "历史累计获得葫芦（1金=100银，非当前余额）· 按需汇总当前账号可见主题帖",
+                "scopeNote": "可见帖单帖统计（1金=100银；不含2024前老帖/船长讲师/年度颁奖，支持卡内主页核验校准）",
             },
             "taxonomy": {
                 "elements": list(ELEMENT_TYPES.values()),
@@ -1405,6 +1405,35 @@ class QuantDexService:
             if rm
             else f"已将「{updated['username']}」恢复为常规闪卡身份。"
         )
+        return {
+            "ok": True,
+            "card": updated,
+            "message": msg,
+            "dashboard": self.build_dashboard_state(active_tab="dex", selected_author_id=updated["author_id"]),
+        }
+
+    def calibrate_card_hulus(
+        self,
+        *,
+        author_id: str,
+        gold: int = 0,
+        silver: int = 0,
+        clear: bool = False,
+    ) -> dict[str, Any]:
+        """Manually calibrate an author's verified forum-profile Gold/Silver Hulu total (or restore auto)."""
+        updated = self.storage.set_manual_hulu_calibration(
+            author_id,
+            gold=gold,
+            silver=silver,
+            clear=clear,
+        )
+        if not updated:
+            return {"ok": False, "error": f"未找到图鉴 #{author_id}"}
+        rar = updated.get("rarity_detail") or {}
+        if clear:
+            msg = f"已恢复「{updated['username']}」为可见帖自动统计（{rar.get('hulu_short', '0银')} · {updated['tier']}）。"
+        else:
+            msg = f"✅ 已按主页核验校准「{updated['username']}」为 {rar.get('hulu_display', rar.get('hulu_short', ''))}（{updated['tier']} · PWR {rar.get('power_score', 0)}）！"
         return {
             "ok": True,
             "card": updated,

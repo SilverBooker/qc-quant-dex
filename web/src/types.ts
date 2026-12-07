@@ -69,6 +69,11 @@ export interface RarityDetail {
   silver_hulus?: number;
   hulu_short?: string;
   hulu_display?: string;
+  visible_thread_hulus?: number;
+  visible_hulu_short?: string;
+  is_calibrated?: boolean;
+  hulu_source_label?: string;
+  hulu_scope_note?: string;
   hulu_weight: number;
   seed_weight?: number;
   formula_text: string;

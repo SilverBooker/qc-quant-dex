@@ -140,7 +140,7 @@ RARITY_TIERS: dict[str, dict[str, Any]] = {
         "min_power": 2500,
         "color": "#f59e0b",
         "finish": "彩虹全息镭射 · 金丝浮雕",
-        "rule": "声望 ≥ 2500（历史银葫芦×10 + 葫芦籽×0.2），或历史累计 ≥ 2 金葫芦",
+        "rule": "声望 ≥ 2500（银葫芦×10 + 葫芦籽×0.2），或累计 ≥ 2 金葫芦",
     },
     "SSR": {
         "code": "SSR",
@@ -150,7 +150,7 @@ RARITY_TIERS: dict[str, dict[str, Any]] = {
         "min_power": 1000,
         "color": "#fbbf24",
         "finish": "鎏金全息闪卡 · 金属高光",
-        "rule": "声望 ≥ 1000，或历史累计 ≥ 1 金葫芦（100 银葫芦）",
+        "rule": "声望 ≥ 1000，或累计 ≥ 1 金葫芦（100 银葫芦）",
     },
     "SR": {
         "code": "SR",
@@ -160,7 +160,7 @@ RARITY_TIERS: dict[str, dict[str, Any]] = {
         "min_power": 300,
         "color": "#a855f7",
         "finish": "星云全息折射 · 紫青冷光",
-        "rule": "声望 ≥ 300，或历史累计 ≥ 30 银葫芦",
+        "rule": "声望 ≥ 300，或累计 ≥ 30 银葫芦",
     },
     "R": {
         "code": "R",
@@ -170,7 +170,7 @@ RARITY_TIERS: dict[str, dict[str, Any]] = {
         "min_power": 60,
         "color": "#38bdf8",
         "finish": "缎面镜银斜纹 · 清透微闪",
-        "rule": "声望 ≥ 60，或历史累计 ≥ 6 银葫芦",
+        "rule": "声望 ≥ 60，或累计 ≥ 6 银葫芦",
     },
     "N": {
         "code": "N",
@@ -273,11 +273,20 @@ def normalize_market_domain(value: str | None, fallback: str = "B圈") -> str:
     return fallback if fallback in MARKET_DOMAINS else "B圈"
 
 
-def compute_rarity(total_votes: int, total_hulus: int, max_single_votes: int = 0) -> dict[str, Any]:
-    """Compute transparent 5-tier TCG rarity driven primarily by Historical Gold/Silver Hulus (Seeds 0.2x)."""
+def compute_rarity(
+    total_votes: int,
+    total_hulus: int,
+    max_single_votes: int = 0,
+    *,
+    visible_thread_hulus: int | None = None,
+    is_calibrated: bool = False,
+) -> dict[str, Any]:
+    """Compute transparent 5-tier TCG rarity driven primarily by Gold/Silver Hulus (Seeds 0.2x)."""
     votes = max(0, int(total_votes or 0))
     hulus = max(0, int(total_hulus or 0))
+    vis_h = hulus if visible_thread_hulus is None else max(0, int(visible_thread_hulus or 0))
     hb = format_hulu_breakdown(hulus)
+    vis_hb = format_hulu_breakdown(vis_h)
     seed_pts = int(round(votes * SEED_WEIGHT))
     hulu_pts = hulus * HULU_WEIGHT
     power = hulu_pts + seed_pts
@@ -306,6 +315,13 @@ def compute_rarity(total_votes: int, total_hulus: int, max_single_votes: int = 0
     hp = max(60, min(340, int(round((60 + (power ** 0.5) * 4.5) / 10.0)) * 10))
 
     hulu_expr = f"{hb['short']}({hulus}银)" if hb["gold"] > 0 else f"{hulus}银"
+    source_label = "主页核验" if is_calibrated else "可见帖统计"
+    scope_note = (
+        f"已按论坛主页核验累计葫芦校准（当前 qc 可见帖单帖合计 {vis_hb['short']}）"
+        if is_calibrated
+        else "仅统计官方 qc 当前可见公开帖的单帖葫芦（不含 2024 年前老帖、船长/讲师/年度颁奖及未授权专享区葫芦；可下方手动校准主页真实总数）"
+    )
+    prefix = "[主页核验] " if is_calibrated else ""
 
     return {
         "code": code,
@@ -318,9 +334,14 @@ def compute_rarity(total_votes: int, total_hulus: int, max_single_votes: int = 0
         "silver_hulus": hb["silver"],
         "hulu_short": hb["short"],
         "hulu_display": hb["display"],
+        "visible_thread_hulus": vis_h,
+        "visible_hulu_short": vis_hb["short"],
+        "is_calibrated": bool(is_calibrated),
+        "hulu_source_label": source_label,
+        "hulu_scope_note": scope_note,
         "hulu_weight": HULU_WEIGHT,
         "seed_weight": SEED_WEIGHT,
-        "formula_text": f"{hulu_expr}×{HULU_WEIGHT} + {votes}籽×{SEED_WEIGHT} = {power}",
+        "formula_text": f"{prefix}{hulu_expr}×{HULU_WEIGHT} + {votes}籽×{SEED_WEIGHT} = {power}",
         "next_code": next_code,
         "next_threshold": next_min if next_code else None,
         "progress_pct": progress_pct,

@@ -260,6 +260,12 @@ def create_server(
             author_id=str(a.get("author_id") or ""),
             role=str(a.get("role") or "auto"),
         ),
+        "app_calibrate_hulus": lambda a: svc.calibrate_card_hulus(
+            author_id=str(a.get("author_id") or ""),
+            gold=int(a.get("gold") or 0),
+            silver=int(a.get("silver") or 0),
+            clear=bool(a.get("clear", False)),
+        ),
     }
     web_fallback = LocalWebFallback(web_handlers)
     web_handlers["app_open_web"] = lambda a: web_fallback.open_in_browser(
@@ -664,6 +670,16 @@ def create_server(
     @mcp.tool(name="app_set_special_role", meta=APP_ONLY_META)
     def app_set_special_role(author_id: str, role: str) -> mcp_types.CallToolResult:
         res = svc.set_card_special_role(author_id=author_id, role=role)
+        return _tool_result(str(res.get("message") or res.get("error") or "ok"), res, is_error=not res.get("ok"))
+
+    @mcp.tool(name="app_calibrate_hulus", meta=APP_ONLY_META)
+    def app_calibrate_hulus(
+        author_id: str,
+        gold: int = 0,
+        silver: int = 0,
+        clear: bool = False,
+    ) -> mcp_types.CallToolResult:
+        res = svc.calibrate_card_hulus(author_id=author_id, gold=gold, silver=silver, clear=clear)
         return _tool_result(str(res.get("message") or res.get("error") or "ok"), res, is_error=not res.get("ok"))
 
     return mcp, svc, web_fallback

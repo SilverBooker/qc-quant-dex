@@ -141,6 +141,8 @@ export default function App() {
 
   // Modals & Maintenance state
   const [maintainingId, setMaintainingId] = useState<string | null>(null);
+  const [calGoldInput, setCalGoldInput] = useState<string>('0');
+  const [calSilverInput, setCalSilverInput] = useState<string>('0');
   const [sharePosterCard, setSharePosterCard] = useState<GodProfile | null>(null);
   const [avatarModalCard, setAvatarModalCard] = useState<GodProfile | null>(null);
   const [avatarUrlInput, setAvatarUrlInput] = useState<string>('');
@@ -210,7 +212,12 @@ export default function App() {
     return [...profiles].sort((a, b) => {
       if (Boolean(b.is_starred) !== Boolean(a.is_starred)) return b.is_starred ? 1 : -1;
       if (sortBy === 'votes_desc') return (b.sample_stats?.total_votes || 0) - (a.sample_stats?.total_votes || 0);
-      if (sortBy === 'hulus_desc') return (b.sample_stats?.total_hulus || 0) - (a.sample_stats?.total_hulus || 0);
+      if (sortBy === 'hulus_desc') {
+        return (
+          (b.rarity_detail?.hulus ?? b.sample_stats?.total_hulus ?? 0) -
+          (a.rarity_detail?.hulus ?? a.sample_stats?.total_hulus ?? 0)
+        );
+      }
       return (b.rarity_detail?.power_score || 0) - (a.rarity_detail?.power_score || 0);
     });
   }, [profiles, sortBy]);
@@ -246,6 +253,15 @@ export default function App() {
   }, [sortedProfiles, selectedId]);
 
   const selectedCard: GodProfile | null = sortedProfiles[selectedIndex] || null;
+
+  useEffect(() => {
+    if (!selectedCard) return;
+    const effH = selectedCard.rarity_detail?.hulus ?? selectedCard.sample_stats?.total_hulus ?? 0;
+    const g = selectedCard.rarity_detail?.gold_hulus ?? Math.floor(effH / 100);
+    const s = selectedCard.rarity_detail?.silver_hulus ?? (effH % 100);
+    setCalGoldInput(String(g));
+    setCalSilverInput(String(s));
+  }, [selectedCard?.author_id, selectedCard?.rarity_detail?.hulus, selectedCard?.rarity_detail?.is_calibrated]);
 
   // Auto-load Friendship Synergy rankings whenever viewing `羁绊配合` tab
   useEffect(() => {
@@ -542,6 +558,31 @@ export default function App() {
     }
   };
 
+  const handleCalibrateHulus = async (card: GodProfile, clear = false) => {
+    if (!adapter) return;
+    playPixelClick();
+    const gold = Math.max(0, Math.min(999, parseInt(calGoldInput || '0', 10) || 0));
+    const silver = Math.max(0, Math.min(99999, parseInt(calSilverInput || '0', 10) || 0));
+    setBusyLabel(clear ? '正在恢复可见帖自动统计...' : '正在保存主页累计葫芦核验...');
+    try {
+      const res = await adapter.callTool('app_calibrate_hulus', {
+        author_id: card.author_id,
+        gold,
+        silver,
+        clear,
+      });
+      if (res?.dashboard) setDash(res.dashboard as DexDashboardState);
+      if (res?.ok) {
+        playMaintenanceChime();
+        showToast(String(res.message || '葫芦校准已更新！'));
+      } else {
+        showToast(String(res?.error || '校准失败'), 'err');
+      }
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
   const handleExploreGrass = async (zone: string, excludeIds: string[]) => {
     if (!adapter) return { ok: false, error: '连接未就绪' };
     setBusyLabel('草丛探索中...');
@@ -735,9 +776,11 @@ export default function App() {
       : 'B圈'
   ) as MarketDomainCode;
   const domStyle = MARKET_DOMAIN_COLORS[domCode];
-  const huluShort = selectedCard?.rarity_detail?.hulu_short || `${selectedCard?.sample_stats?.total_hulus || 0}银`;
-  const goldHulus = selectedCard?.rarity_detail?.gold_hulus ?? Math.floor((selectedCard?.sample_stats?.total_hulus || 0) / 100);
-  const silverHulus = selectedCard?.rarity_detail?.silver_hulus ?? (selectedCard?.sample_stats?.total_hulus || 0) % 100;
+  const effectiveHulus = selectedCard?.rarity_detail?.hulus ?? (selectedCard?.sample_stats?.total_hulus || 0);
+  const huluShort = selectedCard?.rarity_detail?.hulu_short || `${effectiveHulus}银`;
+  const goldHulus = selectedCard?.rarity_detail?.gold_hulus ?? Math.floor(effectiveHulus / 100);
+  const silverHulus = selectedCard?.rarity_detail?.silver_hulus ?? (effectiveHulus % 100);
+  const isCalibratedHulu = Boolean(selectedCard?.rarity_detail?.is_calibrated);
 
   return (
     <div className="min-h-screen w-full max-w-[1140px] mx-auto px-2.5 sm:px-4 py-3 sm:py-5">
@@ -1111,10 +1154,31 @@ export default function App() {
                           <PixelSeedIcon size={12} />
                           <span>{selectedCard.sample_stats?.total_votes || 0}籽</span>
                         </span>
-                        <span className="inline-flex items-center gap-0.5 text-amber-300">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playPixelClick();
+                            setLcdTab('stats');
+                          }}
+                          className="inline-flex items-center gap-0.5 text-amber-300 hover:underline cursor-pointer"
+                          title={
+                            isCalibratedHulu
+                              ? '已按论坛主页累计葫芦核验校准，点击查看或修改'
+                              : '当前为官方 qc 可见公开帖统计（不含2024前老帖/船长讲师/年度颁奖），点此可按主页总数校准'
+                          }
+                        >
                           <PixelHuluIcon kind={goldHulus > 0 ? 'gold' : 'silver'} size={12} />
                           <span>{huluShort}</span>
-                        </span>
+                          {isCalibratedHulu ? (
+                            <span className="ml-0.5 px-1 py-0 text-[9px] bg-emerald-500/20 border border-emerald-400/60 text-emerald-300">
+                              ✓核验
+                            </span>
+                          ) : (
+                            <span className="ml-0.5 px-1 py-0 text-[9px] bg-slate-800 border border-slate-600 text-slate-300">
+                              可见帖
+                            </span>
+                          )}
+                        </button>
                       </span>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap mt-1.5">
@@ -1657,14 +1721,16 @@ export default function App() {
                     <div className="p-3.5 bg-slate-900/90 border-2 border-amber-400/50 space-y-2.5">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-xs font-black text-amber-300">
-                          历史累计金银葫芦为主（1金=100银 · 葫芦籽降权 0.2×）
+                          {isCalibratedHulu
+                            ? '✓ 主页核验累计金银葫芦（1金=100银 · 葫芦籽降权 0.2×）'
+                            : '可见帖统计金银葫芦（1金=100银 · 葫芦籽降权 0.2×）'}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleMaintainCard(selectedCard)}
                           disabled={Boolean(maintainingId)}
                           className="dex-key dex-key-active text-[10.5px] font-black px-2.5 py-1 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                          title="卡片保养更新：重新拉取最新原创帖，刷新金银葫芦、葫芦籽与精确流派"
+                          title="卡片保养更新：重新拉取最新原创帖，刷新可见帖统计与精确流派（保留主页葫芦核验）"
                         >
                           <Wrench className={`w-3 h-3 ${maintainingId === selectedCard.author_id ? 'animate-spin' : ''}`} />
                           <span>保养更新</span>
@@ -1675,27 +1741,102 @@ export default function App() {
                         <div className="p-2 bg-amber-500/15 border-2 border-amber-400/60 flex flex-col items-center gap-0.5">
                           <div className="text-[10px] font-mono text-amber-200 inline-flex items-center gap-1">
                             <PixelHuluIcon kind="gold" size={12} />
-                            <span>历史金葫芦</span>
+                            <span>{isCalibratedHulu ? '核验金葫芦' : '可见帖金葫芦'}</span>
                           </div>
                           <div className="text-lg font-black font-mono text-amber-300">{goldHulus} 金</div>
                         </div>
                         <div className="p-2 bg-slate-800/90 border-2 border-slate-500/70 flex flex-col items-center gap-0.5">
                           <div className="text-[10px] font-mono text-slate-300 inline-flex items-center gap-1">
                             <PixelHuluIcon kind="silver" size={12} />
-                            <span>历史银葫芦</span>
+                            <span>{isCalibratedHulu ? '核验银葫芦' : '可见帖银葫芦'}</span>
                           </div>
                           <div className="text-lg font-black font-mono text-slate-100">
-                            {goldHulus > 0 ? `${silverHulus} 银` : `${selectedCard.sample_stats?.total_hulus || 0} 银`}
+                            {goldHulus > 0 ? `${silverHulus} 银` : `${effectiveHulus} 银`}
                           </div>
                         </div>
                         <div className="p-2 bg-emerald-500/15 border-2 border-emerald-400/60 flex flex-col items-center gap-0.5">
                           <div className="text-[10px] font-mono text-emerald-200 inline-flex items-center gap-1">
                             <PixelSeedIcon size={12} />
-                            <span>累计葫芦籽</span>
+                            <span>可见帖葫芦籽</span>
                           </div>
                           <div className="text-lg font-black font-mono text-emerald-300">
                             {selectedCard.sample_stats?.total_votes || 0}
                           </div>
+                        </div>
+                      </div>
+
+                      {/* Honest qc API Scope Explanation + Manual Forum-Profile Calibration */}
+                      <div className="p-2.5 bg-black/50 border border-slate-700/80 space-y-2">
+                        <div className="text-[10.5px] text-slate-300 leading-relaxed">
+                          {isCalibratedHulu ? (
+                            <span>
+                              <strong className="text-emerald-300">✓ 已按论坛主页核验校准</strong>
+                              （官方 <code className="text-sky-300">qc</code> 当前可见公开帖单帖合计{' '}
+                              <span className="font-mono text-amber-200">
+                                {selectedCard.rarity_detail?.visible_hulu_short || `${selectedCard.sample_stats?.total_hulus || 0}银`}
+                              </span>
+                              ，保养更新时会自动保留你的核验记录）。
+                            </span>
+                          ) : (
+                            <span>
+                              <strong className="text-amber-300">统计口径说明：</strong>
+                              官方 <code className="text-sky-300">qc</code> 暂未开放用户主页总葫芦接口，当前仅汇总可见公开帖的单帖葫芦（不含
+                              2024 年前老帖、船长/讲师/年度颁奖及未授权专享区葫芦）。如已在论坛主页核对真实累计总数，可直接校准：
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <label className="inline-flex items-center gap-1 text-[11px] font-mono text-amber-200">
+                            <input
+                              type="number"
+                              min={0}
+                              max={999}
+                              value={calGoldInput}
+                              onChange={(e) => setCalGoldInput(e.target.value)}
+                              className="w-14 px-1.5 py-1 bg-slate-950 border border-amber-400/60 text-amber-300 font-black text-center text-xs outline-none"
+                              aria-label="主页累计金葫芦数"
+                            />
+                            <span>金</span>
+                          </label>
+                          <label className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-200">
+                            <input
+                              type="number"
+                              min={0}
+                              max={99999}
+                              value={calSilverInput}
+                              onChange={(e) => setCalSilverInput(e.target.value)}
+                              className="w-16 px-1.5 py-1 bg-slate-950 border border-slate-600 text-slate-100 font-black text-center text-xs outline-none"
+                              aria-label="主页累计银葫芦数"
+                            />
+                            <span>银</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleCalibrateHulus(selectedCard, false)}
+                            className="dex-key dex-key-gold text-[10.5px] font-black px-2.5 py-1 cursor-pointer"
+                          >
+                            保存主页核验
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              adapter?.openLink(`https://bbs.quantclass.cn/user/${selectedCard.author_id}`)
+                            }
+                            className="dex-key text-[10.5px] font-bold px-2 py-1 inline-flex items-center gap-1 cursor-pointer"
+                            title="打开论坛个人主页核对累计金银葫芦"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>去主页核对</span>
+                          </button>
+                          {isCalibratedHulu && (
+                            <button
+                              type="button"
+                              onClick={() => handleCalibrateHulus(selectedCard, true)}
+                              className="dex-key text-[10.5px] font-bold px-2 py-1 text-slate-300 cursor-pointer"
+                            >
+                              恢复可见帖统计
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -2122,7 +2263,7 @@ export default function App() {
                 >
                   <option value="power_desc">按声望稀有度</option>
                   <option value="votes_desc">按累计投籽</option>
-                  <option value="hulus_desc">按历史累计葫芦</option>
+                  <option value="hulus_desc">按累计金银葫芦</option>
                 </select>
               </div>
             </div>
@@ -2267,7 +2408,7 @@ export default function App() {
         </footer>
 
         <div className="text-center text-[10px] font-mono text-white/70 tracking-wide px-6">
-          彩虹小图鉴 · 历史累计金银葫芦为主（1金=100银 · 葫芦籽降权 0.2×）· 过滤作业贴 · 支持卡片保养与定制分享图
+          彩虹小图鉴 · 可见帖金银葫芦统计（支持主页核验校准 · 1金=100银）· 过滤作业贴 · 支持卡片保养与定制分享图
         </div>
       </div>
 

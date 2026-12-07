@@ -373,9 +373,10 @@ function paintPosterCanvas(
   ) as MarketDomainCode;
   const domStyle = MARKET_DOMAIN_COLORS[domCode];
   const stats = card.sample_stats || { total_votes: 0, total_hulus: 0, essence_count: 0 };
-  const totalSilver = stats.total_hulus || 0;
+  const totalSilver = card.rarity_detail?.hulus ?? (stats.total_hulus || 0);
   const goldCnt = card.rarity_detail?.gold_hulus ?? Math.floor(totalSilver / 100);
   const silverRem = card.rarity_detail?.silver_hulus ?? (totalSilver % 100);
+  const isCalibrated = Boolean(card.rarity_detail?.is_calibrated);
   const roleMeta = card.special_role_meta || null;
 
   // Pass 1: Measure exact dynamic heights using an unscaled context
@@ -653,14 +654,19 @@ function paintPosterCanvas(
 
     const colW = (innerW - 24) / 3;
     const boxes = [
-      { label: '历史金葫芦 (1金=100银)', val: `${goldCnt} 金`, color: '#fbbf24', icon: 'gold' as const },
       {
-        label: `历史银葫芦 (共${totalSilver}银)`,
+        label: isCalibrated ? '✓ 主页核验 · 金葫芦' : '可见帖金葫芦 (1金=100银)',
+        val: `${goldCnt} 金`,
+        color: '#fbbf24',
+        icon: 'gold' as const,
+      },
+      {
+        label: isCalibrated ? `✓ 主页核验 · 银葫芦` : `可见帖银葫芦 (共${totalSilver}银)`,
         val: goldCnt > 0 ? `${silverRem} 银` : `${totalSilver} 银`,
         color: '#e2e8f0',
         icon: 'silver' as const,
       },
-      { label: '累计收获葫芦籽', val: `${stats.total_votes} 籽`, color: '#4ade80', icon: 'seed' as const },
+      { label: '可见帖累计葫芦籽', val: `${stats.total_votes} 籽`, color: '#4ade80', icon: 'seed' as const },
     ];
     boxes.forEach((box, idx) => {
       const bx0 = pad + 12 + idx * colW;

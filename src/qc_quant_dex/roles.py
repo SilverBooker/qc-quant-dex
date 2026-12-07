@@ -443,9 +443,21 @@ def apply_sovereign_bonuses(card: dict[str, Any], role_meta: dict[str, Any] | No
     """
     st = card.get("sample_stats") or {}
     votes = int(st.get("total_votes") or 0)
-    hulus = int(st.get("total_hulus") or 0)
+    vis_hulus = int(st.get("total_hulus") or 0)
+    cal = card.get("manual_hulu_override")
+    is_cal = isinstance(cal, dict) and bool(cal.get("active", True))
+    if is_cal:
+        hulus = max(0, int(cal.get("gold") or 0) * 100 + int(cal.get("silver") or 0))
+    else:
+        hulus = vis_hulus
     max_v = int(st.get("max_single_votes") or 0)
-    base_rar = compute_rarity(votes, hulus, max_v)
+    base_rar = compute_rarity(
+        votes,
+        hulus,
+        max_v,
+        visible_thread_hulus=vis_hulus,
+        is_calibrated=is_cal,
+    )
 
     # Preserve immutable base radar so toggling/hydrating never stacks infinitely
     if not isinstance(card.get("_base_radar"), dict) or not card["_base_radar"]:

@@ -299,3 +299,24 @@ async def test_export_poster_png_and_bridge_registration(tmp_path: Path) -> None
         output_dir=str(tmp_path / "out"),
     )
     assert bad["ok"] is False
+
+    # Manual forum-profile Hulu calibration persists across maintain & resets cleanly
+    assert "app_calibrate_hulus" in tool_names
+    assert "app_calibrate_hulus" in web._tool_handlers
+    cal = svc.calibrate_card_hulus(author_id="5091", gold=22, silver=49, clear=False)
+    assert cal["ok"] is True
+    c_rar = cal["card"]["rarity_detail"]
+    assert c_rar["is_calibrated"] is True
+    assert c_rar["gold_hulus"] == 22
+    assert c_rar["silver_hulus"] == 49
+    assert c_rar["hulus"] == 2249
+    assert c_rar["hulu_source_label"] == "主页核验"
+    # Preserved on reload from SQLite
+    reloaded = store.get_profile("5091")
+    assert reloaded is not None and reloaded["rarity_detail"]["is_calibrated"] is True
+    assert reloaded["rarity_detail"]["hulus"] == 2249
+    # Clearing restores visible-thread sum
+    reset = svc.calibrate_card_hulus(author_id="5091", clear=True)
+    assert reset["ok"] is True
+    assert reset["card"]["rarity_detail"]["is_calibrated"] is False
+    assert reset["card"]["rarity_detail"]["hulu_source_label"] == "可见帖统计"

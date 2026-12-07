@@ -215,16 +215,37 @@ class QuantDexStorage:
 
         stats = merged.get("sample_stats") or {}
         total_votes = int(stats.get("total_votes") or 0)
-        total_hulus = int(stats.get("total_hulus") or 0)
+        visible_hulus = int(stats.get("total_hulus") or 0)
         max_single_votes = int(stats.get("max_single_votes") or 0)
         essence_count = int(stats.get("essence_count") or 0)
 
+        # Preserve or apply user-calibrated profile Hulu total (e.g. 20+ Gold Hulus verified on forum profile)
+        if "manual_hulu_override" in card:
+            cal_raw = card.get("manual_hulu_override")
+            merged["manual_hulu_override"] = cal_raw if isinstance(cal_raw, dict) and cal_raw.get("active", True) else None
+        else:
+            merged["manual_hulu_override"] = (existing or {}).get("manual_hulu_override")
+
+        cal_obj = merged.get("manual_hulu_override")
+        is_cal = isinstance(cal_obj, dict) and bool(cal_obj.get("active", True))
+        total_hulus = (
+            max(0, int(cal_obj.get("gold") or 0) * 100 + int(cal_obj.get("silver") or 0))
+            if is_cal
+            else visible_hulus
+        )
+
         # Compute authoritative 5-tier Seed × Hulu rarity!
         if total_votes > 0 or total_hulus > 0:
-            rarity_detail = compute_rarity(total_votes, total_hulus, max_single_votes)
+            rarity_detail = compute_rarity(
+                total_votes,
+                total_hulus,
+                max_single_votes,
+                visible_thread_hulus=visible_hulus,
+                is_calibrated=is_cal,
+            )
         else:
             code = normalize_tier(merged.get("tier"))
-            rarity_detail = compute_rarity(0, 0, 0)
+            rarity_detail = compute_rarity(0, 0, 0, visible_thread_hulus=0, is_calibrated=False)
             rarity_detail["code"] = code
             rarity_detail["meta"] = RARITY_TIERS[code]
 
@@ -388,9 +409,20 @@ class QuantDexStorage:
         data = json.loads(row["card_json"])
         st = data.get("sample_stats") or {}
         v = int(st.get("total_votes") or row["total_votes"] or 0)
-        h = int(st.get("total_hulus") or row["total_hulus"] or 0)
+        vis_h = int(st.get("total_hulus") or 0)
+        cal_obj = data.get("manual_hulu_override")
+        is_cal = isinstance(cal_obj, dict) and bool(cal_obj.get("active", True))
+        h = (
+            max(0, int(cal_obj.get("gold") or 0) * 100 + int(cal_obj.get("silver") or 0))
+            if is_cal
+            else (vis_h or int(row["total_hulus"] or 0))
+        )
         mv = int(st.get("max_single_votes") or 0)
-        rar = compute_rarity(v, h, mv) if (v > 0 or h > 0) else (data.get("rarity_detail") or compute_rarity(0, 0, 0))
+        rar = (
+            compute_rarity(v, h, mv, visible_thread_hulus=vis_h, is_calibrated=is_cal)
+            if (v > 0 or h > 0)
+            else (data.get("rarity_detail") or compute_rarity(0, 0, 0))
+        )
         data["tier"] = rar["code"]
         data["tier_meta"] = RARITY_TIERS.get(rar["code"], RARITY_TIERS["R"])
         data["rarity_detail"] = rar
@@ -462,6 +494,31 @@ class QuantDexStorage:
         else:
             norm = normalize_special_role(raw)
             existing["manual_role"] = norm if norm else ""
+        return self.upsert_profile(existing)
+
+    def set_manual_hulu_calibration(
+        self,
+        author_id: str,
+        *,
+        gold: int = 0,
+        silver: int = 0,
+        clear: bool = False,
+    ) -> dict[str, Any] | None:
+        existing = self.get_profile(author_id, include_avatar=True)
+        if not existing:
+            return None
+        if clear:
+            existing["manual_hulu_override"] = None
+        else:
+            g = max(0, min(999, int(gold or 0)))
+            s = max(0, min(99999, int(silver or 0)))
+            existing["manual_hulu_override"] = {
+                "active": True,
+                "gold": g,
+                "silver": s,
+                "total_silver": g * 100 + s,
+                "updated_at": _utc_now(),
+            }
         return self.upsert_profile(existing)
 
     def list_profiles(
