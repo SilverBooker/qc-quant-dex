@@ -1335,6 +1335,20 @@ class QuantDexService:
             "clipboard_error": clip_err or None,
         }
 
+    def copy_text(self, *, text: str) -> dict[str, Any]:
+        payload = str(text or "")
+        if not payload.strip():
+            return {"ok": False, "copied": False, "error": "复制内容不能为空"}
+        if len(payload.encode("utf-8")) > 65536:
+            return {"ok": False, "copied": False, "error": "文本过长，超过 64 KB 上限"}
+        copied, clip_err = copy_text_to_clipboard(payload)
+        return {
+            "ok": copied,
+            "copied": copied,
+            "error": clip_err or None if not copied else None,
+            "message": "✅ 已复制到系统剪贴板！" if copied else (clip_err or "系统剪贴板不可用"),
+        }
+
     def confirm_vote_thread(
         self,
         *,

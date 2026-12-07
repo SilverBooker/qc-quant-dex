@@ -264,6 +264,9 @@ async def test_export_poster_png_and_bridge_registration(tmp_path: Path) -> None
     tool_names = {t.name for t in await mcp.list_tools()}
     assert "app_export_poster_png" in tool_names
     assert "app_export_poster_png" in web._tool_handlers
+    assert "app_copy_text" in tool_names
+    assert "app_copy_text" in web._tool_handlers
+    assert svc.copy_text(text="")["ok"] is False
 
     # Build a valid minimal 1x1 PNG
     def _chunk(tag: bytes, data: bytes) -> bytes:

@@ -148,6 +148,8 @@ export default function App() {
   const [avatarUrlInput, setAvatarUrlInput] = useState<string>('');
   const [voteTarget, setVoteTarget] = useState<{ move: SignatureMove; amount: number } | null>(null);
   const [promptFallback, setPromptFallback] = useState<string | null>(null);
+  const [promptCopied, setPromptCopied] = useState<boolean>(false);
+  const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const hydratedSlimRef = useRef<boolean>(false);
   const quickAvatarInputRef = useRef<HTMLInputElement | null>(null);
@@ -663,20 +665,11 @@ export default function App() {
     const res = await adapter.callTool('app_share_markdown', { author_id: card.author_id });
     const md = String(res?.markdown || '');
     if (!md) return;
-    try {
-      await navigator.clipboard.writeText(md);
-      showToast('晒卡名片已复制，可直接贴到论坛评论区！');
-      return;
-    } catch {
-      // Sandboxed iframe blocked browser clipboard; try native local backend clipboard!
-    }
-    const nativeRes = await adapter.callTool('app_share_markdown', {
-      author_id: card.author_id,
-      copy_to_clipboard: true,
-    });
-    if (nativeRes?.copied) {
-      showToast('✅ 晒卡文字已写入系统剪贴板，可直接 Cmd+V 贴到论坛评论区！');
+    const copied = await adapter.copyText(md);
+    if (copied) {
+      showToast('✅ 晒卡文字已复制到剪贴板，可直接 Cmd+V 贴到论坛评论区！');
     } else {
+      setPromptCopied(false);
       setPromptFallback(md);
     }
   };
@@ -725,14 +718,18 @@ export default function App() {
     const prompt = [
       `请用彩虹小图鉴（qc-quant-dex）深度鉴定「${card.username}」（author_id=${card.author_id}）并撰写完整大神社交攻略：`,
       `1. 调 collect_author_dossier(author_query="${card.author_id}", max_threads=3) 精读代表作与去水评论区；`,
-      `2. 核实其修炼流派（A股/B圈/科学家/多修）、双属性、三段进化、四大招牌招式、原帖金句，并撰写 300-500 字长文大神社交攻略（social_guide：人物全貌、破冰话题、提问建议、入坑必读顺序），调 upsert_god_profile 写入彩虹小图鉴。`,
+      `2. 核实其修炼流派（A股/B圈/科学家/AB双修/B科双修/A科双修/AB科三修）、双属性、三段进化、四大招牌招式、原帖金句，并撰写 300-500 字长文大神社交攻略（social_guide：人物全貌、破冰话题、提问建议、入坑必读顺序），调 upsert_god_profile 写入彩虹小图鉴。`,
     ].join('\n');
     const res = await adapter.sendToChat(prompt);
     if (res.sent) {
       showToast('已发送深度攻略鉴定指令，请稍候图鉴升级...');
     } else {
+      const okCopied = Boolean(res.copied);
+      setPromptCopied(okCopied);
       setPromptFallback(prompt);
-      if (res.copied) showToast('深度攻略指令已复制，发给 AI 即可扩写人物长文攻略');
+      if (okCopied) {
+        showToast('✅ AI 扩写攻略指令已复制到剪贴板，去 AI 对话框 Cmd+V 发送即可！');
+      }
     }
   };
 
@@ -2631,40 +2628,63 @@ export default function App() {
         </div>
       )}
 
-      {/* ==================== MODAL 4: COPYABLE SHARE FALLBACK ==================== */}
+      {/* ==================== MODAL 4: COPYABLE SHARE / AI PROMPT FALLBACK ==================== */}
       {promptFallback && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="max-w-lg w-full p-5 bg-slate-950 border-4 border-sky-400 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm text-white">复制以下内容</h3>
-              <button onClick={() => setPromptFallback(null)} className="text-slate-400 hover:text-white cursor-pointer">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-sm text-white">AI 扩写攻略 / 晒卡指令</h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setPromptFallback(null);
+                  setPromptCopied(false);
+                }}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {promptCopied && (
+              <div className="px-3 py-1.5 bg-emerald-950/90 border border-emerald-500/70 text-emerald-200 text-xs font-bold">
+                ✅ 已写入剪贴板！切到 AI 对话框直接 Cmd+V / Ctrl+V 发送即可开始扩写。
+              </div>
+            )}
             <textarea
+              ref={promptTextareaRef}
               readOnly
               value={promptFallback}
               rows={7}
-              className="w-full p-3 bg-black/70 border-2 border-slate-700 text-xs font-mono text-slate-200 outline-none"
+              onFocus={(e) => e.currentTarget.select()}
+              className="w-full p-3 bg-black/70 border-2 border-slate-700 text-xs font-mono text-slate-200 outline-none select-all"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(promptFallback);
-                    showToast('已复制到剪贴板');
-                  } catch {
-                    // ignore
+                  playPixelClick();
+                  promptTextareaRef.current?.focus();
+                  promptTextareaRef.current?.select();
+                  const ok = adapter ? await adapter.copyText(promptFallback) : false;
+                  if (ok) {
+                    setPromptCopied(true);
+                    showToast('✅ 已复制到剪贴板！去对话框直接 Cmd+V 发送即可');
+                  } else {
+                    showToast('已自动全选上方文本框，按 Cmd+C / Ctrl+C 即可复制', 'err');
                   }
                 }}
-                className="dex-key dex-key-active px-3.5 py-1.5 text-xs font-bold cursor-pointer"
+                className={`dex-key px-3.5 py-1.5 text-xs font-bold cursor-pointer ${
+                  promptCopied ? 'dex-key-captured' : 'dex-key-active'
+                }`}
               >
-                一键复制
+                {promptCopied ? '✓ 已复制！再次复制' : '一键复制'}
               </button>
               <button
                 type="button"
-                onClick={() => setPromptFallback(null)}
+                onClick={() => {
+                  setPromptFallback(null);
+                  setPromptCopied(false);
+                }}
                 className="dex-key px-3.5 py-1.5 text-xs cursor-pointer"
               >
                 关闭

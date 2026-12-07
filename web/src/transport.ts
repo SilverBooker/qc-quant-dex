@@ -25,8 +25,64 @@ export interface HostAdapter {
   callTool: (name: string, args?: Record<string, unknown>) => Promise<Record<string, unknown>>;
   openLink: (url: string) => Promise<void>;
   openWebWorkbench: () => Promise<{ ok: boolean; url?: string; browserOpened?: boolean }>;
+  copyText: (text: string) => Promise<boolean>;
   sendToChat: (text: string) => Promise<{ sent: boolean; copied?: boolean; fallbackText?: string }>;
   attachContext: (text: string) => Promise<boolean>;
+}
+
+function execCommandCopyText(text: string): boolean {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', 'true');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
+async function copyTextReliably(
+  text: string,
+  mode: RuntimeMode,
+  callTool: (name: string, args?: Record<string, unknown>) => Promise<Record<string, unknown>>
+): Promise<boolean> {
+  if (!text) return false;
+  // In sandboxed MCP App iframes, try native local backend clipboard FIRST (immune to iframe sandbox)
+  if (mode === 'mcp-app') {
+    try {
+      const res = await callTool('app_copy_text', { text });
+      if (res?.copied) return true;
+    } catch {
+      // Fall through to browser clipboard
+    }
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to legacy execCommand / backend clipboard
+  }
+  if (execCommandCopyText(text)) return true;
+  if (mode !== 'mcp-app') {
+    try {
+      const res = await callTool('app_copy_text', { text });
+      if (res?.copied) return true;
+    } catch {
+      // Ignore
+    }
+  }
+  return false;
 }
 
 function extractStructured(result: unknown): Record<string, unknown> {
@@ -104,13 +160,10 @@ export async function initTransport(handlers: {
         window.open(url, '_blank', 'noopener,noreferrer');
       },
       openWebWorkbench: async () => ({ ok: true, url: window.location.href, browserOpened: true }),
+      copyText: async (text: string) => copyTextReliably(text, 'web', callTool),
       sendToChat: async (text: string) => {
-        try {
-          await navigator.clipboard.writeText(text);
-          return { sent: false, copied: true };
-        } catch {
-          return { sent: false, copied: false, fallbackText: text };
-        }
+        const copied = await copyTextReliably(text, 'web', callTool);
+        return { sent: false, copied, fallbackText: text };
       },
       attachContext: async () => false,
     };
@@ -214,6 +267,7 @@ export async function initTransport(handlers: {
         return { ok: false };
       }
     },
+    copyText: async (text: string) => copyTextReliably(text, 'mcp-app', callTool),
     sendToChat: async (text: string) => {
       if (canMessageHost && typeof app.sendMessage === 'function') {
         try {
@@ -226,12 +280,8 @@ export async function initTransport(handlers: {
           // Fall through to clipboard fallback
         }
       }
-      try {
-        await navigator.clipboard.writeText(text);
-        return { sent: false, copied: true, fallbackText: text };
-      } catch {
-        return { sent: false, copied: false, fallbackText: text };
-      }
+      const copied = await copyTextReliably(text, 'mcp-app', callTool);
+      return { sent: false, copied, fallbackText: text };
     },
     attachContext: async (text: string) => {
       if (!canUpdateContext || typeof app.updateModelContext !== 'function') return false;

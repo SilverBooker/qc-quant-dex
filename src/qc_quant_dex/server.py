@@ -250,6 +250,7 @@ def create_server(
             author_id=str(a.get("author_id") or ""),
             copy_to_clipboard=bool(a.get("copy_to_clipboard", False)),
         ),
+        "app_copy_text": lambda a: svc.copy_text(text=str(a.get("text") or "")),
         "confirm_vote_thread": lambda a: svc.confirm_vote_thread(
             thread_id=str(a.get("thread_id") or ""),
             amount=int(a.get("amount") or 1),
@@ -656,6 +657,11 @@ def create_server(
     def app_share_markdown(author_id: str, copy_to_clipboard: bool = False) -> mcp_types.CallToolResult:
         res = svc.share_card_markdown(author_id=author_id, copy_to_clipboard=copy_to_clipboard)
         return _tool_result("ok" if res.get("ok") else str(res.get("error")), res, is_error=not res.get("ok"))
+
+    @mcp.tool(name="app_copy_text", meta=APP_ONLY_META)
+    def app_copy_text(text: str) -> mcp_types.CallToolResult:
+        res = svc.copy_text(text=text)
+        return _tool_result(str(res.get("message") or res.get("error") or "ok"), res, is_error=not res.get("ok"))
 
     @mcp.tool(name="app_open_web", meta=APP_ONLY_META)
     def app_open_web(launch_browser: bool = True) -> mcp_types.CallToolResult:
