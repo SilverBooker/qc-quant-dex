@@ -1408,28 +1408,42 @@ export default function App() {
                       <div className="p-3 bg-slate-900/85 border-2 border-slate-800 space-y-1.5">
                         <div className="text-xs font-black text-white">新人入坑必读路径（1 → 2 → 3）</div>
                         <div className="space-y-1.5">
-                          {selectedCard.social_guide.reading_order.map((rd) => (
-                            <div
-                              key={rd.step}
-                              className="flex items-center justify-between gap-2 p-2 bg-black/50 border border-slate-800 hover:border-sky-400/50"
-                            >
-                              <div className="min-w-0 flex items-center gap-2">
-                                <span className="text-[10px] font-mono font-black px-1.5 py-0.5 bg-sky-500/20 text-sky-300 border border-sky-400/40 shrink-0">
-                                  STEP {rd.step} · {rd.label}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    adapter?.openLink(rd.url || `https://bbs.quantclass.cn/thread/${rd.thread_id}`)
-                                  }
-                                  className="text-xs font-bold text-white hover:text-sky-300 truncate text-left cursor-pointer"
-                                >
-                                  {rd.title}
-                                </button>
+                          {selectedCard.social_guide.reading_order.map((rd, idx) => {
+                            const stepNum = rd.step || idx + 1;
+                            const stepLabel = rd.label || (idx === 0 ? '入门破冰' : idx === 1 ? '核心精读' : '进阶延伸');
+                            const stepTitle = rd.title || (rd.thread_id ? `论坛主题帖 #${rd.thread_id}` : rd.reason || `必读推荐 ${stepNum}`);
+                            const targetUrl = rd.url || (rd.thread_id ? `https://bbs.quantclass.cn/thread/${rd.thread_id}` : '');
+                            return (
+                              <div
+                                key={`${stepNum}-${rd.thread_id || idx}`}
+                                className="p-2 bg-black/50 border border-slate-800 hover:border-sky-400/50 space-y-1"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0 flex items-center gap-2">
+                                    <span className="text-[10px] font-mono font-black px-1.5 py-0.5 bg-sky-500/20 text-sky-300 border border-sky-400/40 shrink-0">
+                                      STEP {stepNum} · {stepLabel}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => targetUrl && adapter?.openLink(targetUrl)}
+                                      className="text-xs font-bold text-white hover:text-sky-300 truncate text-left cursor-pointer"
+                                      title={stepTitle}
+                                    >
+                                      {stepTitle}
+                                    </button>
+                                  </div>
+                                  {rd.power_label && (
+                                    <span className="text-[10.5px] font-mono text-amber-300 shrink-0">{rd.power_label}</span>
+                                  )}
+                                </div>
+                                {rd.reason && rd.reason !== stepTitle && (
+                                  <div className="text-[11px] text-slate-400 leading-snug pl-1">
+                                    ↳ {rd.reason}
+                                  </div>
+                                )}
                               </div>
-                              <span className="text-[10.5px] font-mono text-amber-300 shrink-0">{rd.power_label}</span>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}

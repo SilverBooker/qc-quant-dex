@@ -130,6 +130,7 @@ export interface ReadingStep {
   thread_id: string;
   url: string;
   power_label: string;
+  reason?: string;
 }
 
 export interface SocialGuide {

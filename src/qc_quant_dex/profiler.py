@@ -391,6 +391,143 @@ def build_auto_social_guide(
     }
 
 
+def normalize_social_guide(
+    social_guide: dict[str, Any] | None,
+    signature_moves: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Normalize AI-authored or legacy `social_guide` payloads (especially `reading_order`).
+
+    Handles arbitrary AI field variants such as `{order, reason, thread_id}` or plain strings,
+    enriching missing title/url/power_label from `signature_moves`, and auto-falling back to
+    real `signature_moves` if `reading_order` is empty so the Reading Path is never blank.
+    """
+    if not isinstance(social_guide, dict):
+        return social_guide
+
+    guide = dict(social_guide)
+    moves = [m for m in (signature_moves or []) if isinstance(m, dict)]
+    real_moves = [m for m in moves if not m.get("is_sovereign_move")]
+    move_by_tid: dict[str, dict[str, Any]] = {}
+    for mv in moves:
+        tid = str(mv.get("thread_id") or "").lstrip("#").strip()
+        if tid and tid not in move_by_tid:
+            move_by_tid[tid] = mv
+
+    # Normalize icebreakers (accept string or list)
+    raw_ice = guide.get("icebreakers")
+    if isinstance(raw_ice, str):
+        guide["icebreakers"] = [s.strip() for s in raw_ice.splitlines() if s.strip()]
+    elif isinstance(raw_ice, list):
+        guide["icebreakers"] = [str(x).strip() for x in raw_ice if str(x or "").strip()]
+    else:
+        guide["icebreakers"] = []
+
+    default_labels = ("入门破冰", "核心精读", "进阶延伸", "深度拓展")
+    raw_order = guide.get("reading_order")
+    normalized_steps: list[dict[str, Any]] = []
+    if isinstance(raw_order, list):
+        for idx, item in enumerate(raw_order, start=1):
+            fallback_label = default_labels[min(idx - 1, len(default_labels) - 1)]
+            if isinstance(item, str):
+                s = item.strip()
+                if not s:
+                    continue
+                m_tid = re.search(r"(?:thread/|#|^|\b)(\d{3,8})(?:\b|$)", s)
+                tid = m_tid.group(1) if m_tid else ""
+                mv = move_by_tid.get(tid)
+                clean_s = re.sub(r"^#?\d{3,8}\s*[-:：·]?\s*", "", s).strip()
+                title = clean_s or (mv.get("thread_title") or mv.get("move_name") if mv else "") or (
+                    f"论坛主题帖 #{tid}" if tid else s
+                )
+                normalized_steps.append({
+                    "step": idx,
+                    "label": fallback_label,
+                    "title": str(title),
+                    "thread_id": tid,
+                    "url": str((mv or {}).get("url") or (f"https://bbs.quantclass.cn/thread/{tid}" if tid else "")),
+                    "power_label": str((mv or {}).get("power_label") or ""),
+                    "reason": "",
+                })
+                continue
+
+            if not isinstance(item, dict):
+                continue
+
+            raw_step = item.get("step") or item.get("order") or item.get("index") or item.get("rank") or idx
+            try:
+                step_num = max(1, int(raw_step))
+            except (TypeError, ValueError):
+                step_num = idx
+
+            tid = str(item.get("thread_id") or item.get("id") or item.get("post_id") or "").lstrip("#").strip()
+            raw_url = str(item.get("url") or item.get("link") or "").strip()
+            if not tid and raw_url:
+                m_u = re.search(r"thread/(\d{3,8})", raw_url)
+                if m_u:
+                    tid = m_u.group(1)
+
+            mv = move_by_tid.get(tid)
+            label = str(
+                item.get("label")
+                or item.get("stage")
+                or item.get("tag")
+                or item.get("phase")
+                or fallback_label
+            ).strip() or fallback_label
+
+            explicit_title = str(
+                item.get("title")
+                or item.get("thread_title")
+                or item.get("name")
+                or item.get("move_name")
+                or item.get("topic")
+                or ""
+            ).strip()
+            reason = str(
+                item.get("reason")
+                or item.get("why")
+                or item.get("note")
+                or item.get("desc")
+                or item.get("description")
+                or ""
+            ).strip()
+            mv_title = str((mv or {}).get("thread_title") or (mv or {}).get("move_name") or "").strip()
+
+            title = explicit_title or mv_title or (f"论坛主题帖 #{tid}" if tid else reason or f"推荐必读 {step_num}")
+            if reason == title:
+                reason = ""
+
+            url = raw_url or str((mv or {}).get("url") or "") or (f"https://bbs.quantclass.cn/thread/{tid}" if tid else "")
+            power_label = str(item.get("power_label") or (mv or {}).get("power_label") or "").strip()
+
+            normalized_steps.append({
+                "step": step_num,
+                "label": label,
+                "title": title,
+                "thread_id": tid,
+                "url": url,
+                "power_label": power_label,
+                "reason": reason,
+            })
+
+    if not normalized_steps and real_moves:
+        normalized_steps = [
+            {
+                "step": idx,
+                "label": default_labels[min(idx - 1, len(default_labels) - 1)],
+                "title": str(mv.get("thread_title") or mv.get("move_name") or f"代表作 #{mv.get('thread_id', '')}"),
+                "thread_id": str(mv.get("thread_id") or ""),
+                "url": str(mv.get("url") or ""),
+                "power_label": str(mv.get("power_label") or ""),
+                "reason": "",
+            }
+            for idx, mv in enumerate(real_moves[:3], start=1)
+        ]
+
+    guide["reading_order"] = normalized_steps
+    return guide
+
+
 def compute_base_radar(threads: list[dict[str, Any]], primary_type: str, secondary_type: str) -> dict[str, int]:
     """Compute objective 6-axis base stats (50..98) from visible thread sample."""
     n = len(threads)

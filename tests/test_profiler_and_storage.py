@@ -158,3 +158,46 @@ def test_auto_profile_truncation_label_and_storage_export(tmp_path: Path) -> Non
     share_md = render_forum_share_markdown(upgraded)
     assert "NO.010086" in share_md
     assert "彩虹小图鉴" in share_md
+
+    # AI-authored reading_order with non-standard keys ({order, reason, thread_id}) auto-normalizes from signature_moves!
+    ai_card = store.upsert_profile({
+        "author_id": "56674",
+        "username": "vchanren",
+        "title_epithet": "热搜反指打脸验证官",
+        "primary_type": "择时系",
+        "analysis_depth": "ai_deep",
+        "one_liner": "专注事件回测与日内择时的实战派。",
+        "ability_name": "反指验证",
+        "ability_desc": "用数据检验市场情绪假设。",
+        "signature_moves": [
+            {
+                "slot": 1,
+                "move_name": "微博热搜事件回测",
+                "element": "择时系",
+                "power_label": "432 籽 · 23 葫芦",
+                "votes": 432,
+                "hulus": 23,
+                "is_essence": True,
+                "thread_id": "75793",
+                "thread_title": "大A上微博热搜，是不是该跑路了【上榜生策略】",
+                "url": "https://bbs.quantclass.cn/thread/75793",
+                "effect": "事件驱动回测验证。",
+            }
+        ],
+        "social_guide": {
+            "overview": "长文介绍",
+            "icebreakers": ["聊聊热搜反指实测"],
+            "ask_tips": "带数据提问",
+            "collab_style": "适合择时互补",
+            "reading_order": [
+                {"order": 1, "reason": "最代表性的一篇，看假设被打脸的完整研究过程", "thread_id": "75793"},
+            ],
+        },
+    })
+    rd0 = ai_card["social_guide"]["reading_order"][0]
+    assert rd0["step"] == 1
+    assert rd0["label"] == "入门破冰"
+    assert rd0["title"] == "大A上微博热搜，是不是该跑路了【上榜生策略】"
+    assert rd0["url"] == "https://bbs.quantclass.cn/thread/75793"
+    assert rd0["power_label"] == "432 籽 · 23 葫芦"
+    assert "打脸" in rd0["reason"]

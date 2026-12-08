@@ -23,7 +23,7 @@ from .config import (
     normalize_tier,
 )
 from .presets import get_preset_profiles
-from .profiler import build_auto_social_guide, infer_market_domain
+from .profiler import build_auto_social_guide, infer_market_domain, normalize_social_guide
 from .roles import ROLE_PRIORITY, SPECIAL_ROLES, apply_sovereign_bonuses, normalize_special_role, resolve_special_role
 
 
@@ -279,6 +279,11 @@ class QuantDexStorage:
                 essence_count=essence_count,
                 signature_moves=list(merged.get("signature_moves") or []),
             )
+        else:
+            merged["social_guide"] = normalize_social_guide(
+                merged.get("social_guide"),
+                list(merged.get("signature_moves") or []),
+            )
 
         avatar_url = str(
             merged.get("avatar_data_url")
@@ -457,6 +462,11 @@ class QuantDexStorage:
             dynamic_roster=self.get_dynamic_role_roster(),
         )
         apply_sovereign_bonuses(data, role_meta)
+        if data.get("social_guide"):
+            data["social_guide"] = normalize_social_guide(
+                data.get("social_guide"),
+                list(data.get("signature_moves") or []),
+            )
         return data
 
     def get_dynamic_role_roster(self) -> dict[str, dict[str, str]]:

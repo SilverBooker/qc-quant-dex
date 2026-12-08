@@ -72,13 +72,27 @@ class SignatureMoveInput(BaseModel):
     effect: str = Field(description="一句话讲清这篇代表作解决了什么问题")
 
 
+class ReadingStepInput(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    step: int = Field(default=1, ge=1, le=10, description="阅读顺序编号（1, 2, 3...）")
+    label: str = Field(default="", description="阶段标签，如 '入门破冰' / '核心精读' / '进阶延伸'")
+    title: str = Field(default="", description="原帖标题或精炼标题（若留空会按 thread_id 自动补全）")
+    thread_id: str = Field(default="", description="原帖数字 ID")
+    url: str = Field(default="", description="原帖链接（可留空，服务端自动按 thread_id 补全）")
+    power_label: str = Field(default="", description="战绩标签，如 '432 籽 · 23 葫芦'")
+    reason: str = Field(default="", description="一句话推荐理由（为什么安排在这一步读）")
+
+
 class SocialGuideInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
     overview: str = Field(default="", description="300-500 字全面长文介绍，方便坛友深入了解其成长脉络、风格与社区形象")
     icebreakers: list[str] = Field(default_factory=list, description="2-3 条论坛社交破冰话题建议")
     ask_tips: str = Field(default="", description="向这位大佬提问或交流时的实用礼仪与避坑提示")
     collab_style: str = Field(default="", description="适合与哪类坛友组队或协作互补")
-    reading_order: list[dict[str, Any]] = Field(default_factory=list, description="1->2->3 新人必读顺序列表")
+    reading_order: list[ReadingStepInput | dict[str, Any] | str] = Field(
+        default_factory=list,
+        description="1->2->3 新人必读顺序列表，每项推荐填 {step, label, title, thread_id, url, power_label, reason}",
+    )
 
 
 class GodProfileInput(BaseModel):
