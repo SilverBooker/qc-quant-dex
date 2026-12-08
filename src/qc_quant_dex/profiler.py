@@ -311,6 +311,123 @@ def infer_market_domain(threads: list[dict[str, Any]]) -> tuple[str, list[str]]:
     return (label, ordered_tags or [primary])
 
 
+AUTO_GUIDE_TEMPLATE_VER = 2
+
+PEER_EPITHET_MAP: dict[str, str] = {
+    "工程系": "代码折腾派",
+    "AI原生系": "AI 量化尝鲜派",
+    "空头系": "空头研究派",
+    "多因子系": "因子探索者",
+    "择时系": "择时观察员",
+    "轮动系": "轮动实验员",
+    "实盘系": "实盘打磨派",
+    "布道系": "笔记整理派",
+}
+
+VETERAN_EPITHET_MAP: dict[str, str] = {
+    "工程系": "框架外挂匠人",
+    "AI原生系": "AI 量化先锋",
+    "空头系": "暗影空头猎手",
+    "多因子系": "因子炼金师",
+    "择时系": "周期风控舵手",
+    "轮动系": "多维轮动捕手",
+    "实盘系": "实盘铁血焊工",
+    "布道系": "社区布道导师",
+}
+
+_TOPIC_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("小市值", re.compile(r"小市值|微盘|市值", re.I)),
+    ("基本面", re.compile(r"基本面|财报|营收|ROE|成长|价值|估值|PE|PB", re.I)),
+    ("量价/成交额", re.compile(r"成交额|缩波|换手|量价|波动率|振幅", re.I)),
+    ("动量/反转因子", re.compile(r"\bret\b|动量|反转|涨跌幅|bias|cci|rsi|cmo", re.I)),
+    ("择时与过滤", re.compile(r"择时|过滤|季节性|科创板|大盘|均线|风控|止盈|止损", re.I)),
+    ("多空/中性选币", re.compile(r"中性|多空|保温杯|空头|选币|资金费率|资费", re.I)),
+    ("ETF/轮动", re.compile(r"etf|轮动|行业|概念|风火轮", re.I)),
+    ("日内/高频微结构", re.compile(r"日内|分钟|微结构|挂单|滑点|盘口|链上|套利", re.I)),
+    ("工程/回测框架", re.compile(r"框架|polars|回测|遍历|实盘|看板|插件|脚本|工具", re.I)),
+    ("AI/MCP 投研", re.compile(r"\bai\b|mcp|agent|llm|大模型|skill", re.I)),
+]
+
+
+def extract_focus_topics(signature_moves: list[dict[str, Any]], max_topics: int = 4) -> list[str]:
+    """Extract concrete, zero-hallucination research focus labels directly from actual post titles/snippets."""
+    blob = " ".join(
+        f"{m.get('thread_title') or m.get('move_name') or ''} {m.get('effect') or ''}"
+        for m in (signature_moves or [])
+        if isinstance(m, dict) and not m.get("is_sovereign_move")
+    )
+    found: list[str] = []
+    for label, pat in _TOPIC_PATTERNS:
+        if pat.search(blob):
+            found.append(label)
+            if len(found) >= max_topics:
+                break
+    return found
+
+
+def _clean_post_title(raw: str, max_len: int = 34) -> str:
+    s = re.sub(r"\s+", " ", (raw or "").strip())
+    return (s[:max_len] + "…") if len(s) > max_len else s
+
+
+def _format_nonzero_move_stat(mv: dict[str, Any] | None) -> str:
+    if not isinstance(mv, dict):
+        return ""
+    v = int(mv.get("votes") or 0)
+    h = int(mv.get("hulus") or 0)
+    ess = bool(mv.get("is_essence"))
+    parts: list[str] = []
+    if v > 0:
+        parts.append(f"{v} 籽")
+    if h > 0:
+        parts.append(f"{h} 葫芦")
+    elif ess:
+        parts.append("精华帖")
+    return f"（{' · '.join(parts)}）" if parts else ""
+
+
+def resolve_auto_persona_archetype(
+    *,
+    tier: str,
+    total_votes: int,
+    total_hulus: int,
+    essence_count: int,
+    has_sovereign_role: bool = False,
+) -> str:
+    """Classify an auto-profiled user honestly into `peer` / `rising` / `legend`."""
+    t = (tier or "N").upper()
+    if has_sovereign_role or t in ("UR", "SSR") or total_hulus >= 100 or total_votes >= 1000:
+        return "legend"
+    if t == "N" or (total_votes < 30 and total_hulus == 0 and essence_count == 0):
+        return "peer"
+    return "rising"
+
+
+def build_auto_epithet(primary_type: str, archetype: str) -> str:
+    if archetype == "peer":
+        return PEER_EPITHET_MAP.get(primary_type, "策略共研伙伴")
+    return VETERAN_EPITHET_MAP.get(primary_type, "实战派研究员")
+
+
+def build_auto_one_liner(
+    *,
+    habitat_boards: list[str],
+    market_domain: str,
+    primary_type: str,
+    top_title: str,
+    archetype: str,
+    homework_skipped: int = 0,
+) -> str:
+    boards_short = "、".join((habitat_boards or ["量化小论坛"])[:2])
+    clean_t = _clean_post_title(top_title, 24)
+    if archetype == "peer":
+        hw_hint = f"，累计交过 {homework_skipped} 篇小组作业并分享了《{clean_t}》等回测实验。" if homework_skipped >= 3 else f"，分享过《{clean_t}》等策略实验记录。"
+        return f"活跃于 {boards_short} 的 {market_domain} · {primary_type} 同路战友{hw_hint}"
+    if archetype == "rising":
+        return f"活跃于 {boards_short} 的 {market_domain} · {primary_type} 成长实战派，代表分享《{clean_t}》。"
+    return f"常驻 {boards_short} 的 {market_domain} · {primary_type} 资深实战派，代表作《{clean_t}》。"
+
+
 def build_auto_social_guide(
     *,
     username: str,
@@ -326,67 +443,199 @@ def build_auto_social_guide(
     sample_threads_label: str,
     essence_count: int,
     signature_moves: list[dict[str, Any]],
+    tier: str = "",
+    homework_skipped: int = 0,
+    has_sovereign_role: bool = False,
 ) -> dict[str, Any]:
-    """Build a substantive, zero-hallucination multi-paragraph social guide for forum networking."""
+    """Build a grounded, tier-aware social guide (zero cringe praise on 0-seed/0-hulu records)."""
     hb = format_hulu_breakdown(total_hulus)
     boards_str = "、".join(habitat_boards[:3]) if habitat_boards else "量化小论坛"
     domain_desc = (
-        f"「{market_domain}」（实发覆盖 {' + '.join(domain_tags)}）"
+        f"「{market_domain}」（覆盖 {' + '.join(domain_tags)}）"
         if len(domain_tags) >= 2
-        else f"「{market_domain}派」"
+        else f"「{market_domain}」"
     )
     style_pair = f"{primary_type} + {secondary_type}" if secondary_type else primary_type
-    top_move = signature_moves[0] if signature_moves else None
-    second_move = signature_moves[1] if len(signature_moves) > 1 else None
+    real_moves = [m for m in (signature_moves or []) if isinstance(m, dict) and not m.get("is_sovereign_move")]
+    top_move = real_moves[0] if real_moves else None
+    second_move = real_moves[1] if len(real_moves) > 1 else None
+    focus_topics = extract_focus_topics(real_moves)
+    topics_phrase = "、".join(focus_topics)
 
-    p1 = (
-        f"{username} 是常驻 {boards_str} 的{domain_desc}实战派作者，擅长 {style_pair} 路线。"
-        f"在当前可见的 {sample_threads_label} 篇主题帖样本（活跃跨度 {active_span}）中，"
-        f"可见帖单帖统计收获 {total_votes} 投籽与 {hb['display']}，并产出 {essence_count} 篇精华帖，属于论坛里有扎实作品背书的代表性量化宝贝。"
+    eff_tier = tier or compute_rarity(total_votes, total_hulus)["code"]
+    archetype = resolve_auto_persona_archetype(
+        tier=eff_tier,
+        total_votes=total_votes,
+        total_hulus=total_hulus,
+        essence_count=essence_count,
+        has_sovereign_role=has_sovereign_role,
     )
-    if top_move:
-        p2 = (
-            f"从作品轨迹看，他最具代表性的突破是《{top_move.get('thread_title') or top_move.get('move_name')}》"
-            f"（{top_move.get('power_label')}）"
-            + (
-                f"，此外《{second_move.get('thread_title') or second_move.get('move_name')}》（{second_move.get('power_label')}）也广受好评。"
-                if second_move
-                else "。"
+
+    # ---------- ARCHETYPE 1: PEER / STUDY-GROUP BUILDER (N tier or 0-traction) ----------
+    if archetype == "peer":
+        study_note = (
+            f"（当前可见 {sample_threads_label} 篇策略分享与 {homework_skipped} 篇小组作业记录，活跃跨度 {active_span}）"
+            if homework_skipped > 0
+            else f"（当前可见 {sample_threads_label} 篇公开主题记录，活跃跨度 {active_span}）"
+        )
+        focus_sentence = (
+            f"从已发帖内容看，他目前正扎扎实实围绕「{topics_phrase}」做具体策略与回测参数的打磨。"
+            if topics_phrase
+            else f"从已发帖内容看，他正持续在 {market_domain} · {primary_type} 方向做实盘向的回测验证与迭代。"
+        )
+        p1 = (
+            f"{username} 是活跃在 {boards_str} 的{domain_desc} {style_pair} 同路战友{study_note}。"
+            f"{focus_sentence}"
+        )
+
+        if top_move:
+            t1 = _clean_post_title(str(top_move.get("thread_title") or top_move.get("move_name") or ""))
+            s1 = _format_nonzero_move_stat(top_move)
+            if second_move:
+                t2 = _clean_post_title(str(second_move.get("thread_title") or second_move.get("move_name") or ""))
+                s2 = _format_nonzero_move_stat(second_move)
+                posts_clause = f"目前已留下的可见实验帖包括《{t1}》{s1}和《{t2}》{s2}"
+            else:
+                posts_clause = f"目前可见的一篇主要实验记录是《{t1}》{s1}"
+            p2 = (
+                f"{posts_clause}，发帖时段集中在「{chrono_label}」。"
+                f"当前公开区互动数不多（也可能是低调只在小组内打卡，或主力讨论集中在未公开船队）；"
+                f"如果想更立体地看清他的策略细节，可以直接点下方「AI 扩写攻略」让 AI 精读原帖正文生成专属画像。"
             )
-            + f"发帖作息集中在「{chrono_label}」，整体风格偏向把实操经验与可复现思路摊开聊透。"
+        else:
+            p2 = (
+                f"发帖时段集中在「{chrono_label}」，当前公开区样本较少，可能是偏向低调潜水或专注小组内实操打卡的同路同学。"
+            )
+
+        topic_hook = f"「{focus_topics[0]}」或「{focus_topics[1]}」" if len(focus_topics) >= 2 else (
+            f"「{focus_topics[0]}」" if focus_topics else f"{market_domain} · {primary_type}"
+        )
+        p3 = (
+            f"和这类正在一线跑回测的同路坛友破冰其实最轻松——完全不用端着“请教大佬”的架子，当成同班研友直接聊就好！"
+            f"围绕你们都关心的 {topic_hook}，交换一下彼此在参数口径、过滤条件或不同年份表现上的实测体感，很容易一拍即合结成互相校验回测的长期研友。"
+        )
+
+        reading_order = [
+            {
+                "step": idx,
+                "label": f"实验记录 {idx}",
+                "title": str(mv.get("thread_title") or mv.get("move_name") or ""),
+                "thread_id": str(mv.get("thread_id") or ""),
+                "url": str(mv.get("url") or ""),
+                "power_label": str(mv.get("power_label") or ""),
+                "reason": "",
+            }
+            for idx, mv in enumerate(real_moves[:3], start=1)
+        ]
+
+        top_short = _clean_post_title(str((top_move or {}).get("move_name") or "实验帖"), 18)
+        icebreakers = [
+            f"看到你在《{top_short}》里试的思路很有共鸣，聊聊我跑同方向 {market_domain} 策略时的参数差异与踩坑",
+            f"都是钻研 {topic_hook} 的同路人，互相交换一下最近遇到的因子失效或过滤条件观察",
+            f"在他常活跃的「{chrono_label}」时段去帖子楼层留条真诚的复现反馈，这类踏实做实验的同学通常回复很热情",
+        ]
+        ask_tips = (
+            "同路研友交流最舒服的方式是「双向对账」：先大方分享你自己的回测参数或改动结果，再一起对比他的过滤条件与样本表现，氛围轻松也最容易交到长期共研搭子。"
+        )
+        collab_style = (
+            f"很适合结成「同赛道互相复现 & 防过拟合校验」搭子——彼此交叉验证 {market_domain} · {primary_type} 想法，顺手互相补齐工程或风控盲区。"
+        )
+        return {
+            "_template_ver": AUTO_GUIDE_TEMPLATE_VER,
+            "persona_archetype": "peer",
+            "overview": f"{p1}\n\n{p2}\n\n{p3}",
+            "icebreakers": icebreakers,
+            "ask_tips": ask_tips,
+            "collab_style": collab_style,
+            "reading_order": reading_order,
+        }
+
+    # ---------- ARCHETYPE 2 & 3: RISING BUILDER (R/SR) & LEGEND VETERAN (SSR/UR) ----------
+    # Build ONLY truthful, non-zero metric phrases!
+    stat_bits: list[str] = []
+    if total_votes > 0:
+        stat_bits.append(f"{total_votes} 投籽")
+    if total_hulus > 0:
+        stat_bits.append(hb["display"])
+    if essence_count > 0:
+        stat_bits.append(f"{essence_count} 篇精华帖")
+    stat_summary = "、".join(stat_bits) if stat_bits else f"{sample_threads_label} 篇公开分享"
+
+    role_phrase = "资深实战派作者" if archetype == "legend" else "成长实战派作者"
+    backing_phrase = (
+        "属于论坛里有扎实代表作背书的硬核量化宝贝。"
+        if archetype == "legend"
+        else (
+            f"主攻方向聚焦在「{topics_phrase}」，属于持续输出实战干货的活跃建设者。"
+            if topics_phrase
+            else "属于持续输出可复现干货的活跃建设者。"
+        )
+    )
+    p1 = (
+        f"{username} 是常驻 {boards_str} 的{domain_desc} {role_phrase}，擅长 {style_pair} 路线。"
+        f"在当前可见的 {sample_threads_label} 篇主题帖样本（活跃跨度 {active_span}）中，"
+        f"可见帖单帖统计收获 {stat_summary}，{backing_phrase}"
+    )
+
+    if top_move:
+        t1 = _clean_post_title(str(top_move.get("thread_title") or top_move.get("move_name") or ""))
+        s1 = _format_nonzero_move_stat(top_move)
+        lead_verb = "最具代表性的核心作品是" if archetype == "legend" else "较受关注的代表分享是"
+        second_clause = "。"
+        if second_move:
+            t2 = _clean_post_title(str(second_move.get("thread_title") or second_move.get("move_name") or ""))
+            s2 = _format_nonzero_move_stat(second_move)
+            if int(second_move.get("votes") or 0) >= 30 or int(second_move.get("hulus") or 0) > 0:
+                second_clause = f"，此外《{t2}》{s2}也颇受坛友认可。"
+            else:
+                second_clause = f"，此外还分享过《{t2}》{s2}等实践探索。"
+        p2 = (
+            f"从作品轨迹看，他{lead_verb}《{t1}》{s1}{second_clause}"
+            f"发帖作息集中在「{chrono_label}」，整体风格偏向把实操经验与可复现思路摊开聊透。"
         )
     else:
-        p2 = f"发帖作息集中在「{chrono_label}」，属于长期在社区一线做实验、交作业并持续复盘的稳健派。"
+        p2 = f"发帖作息集中在「{chrono_label}」，属于长期在社区一线做实验并持续复盘的稳健派。"
 
     p3 = (
-        f"如果你想在量化小论坛里和 {username} 熟络起来，建议先挑他的一篇代表帖完整跑一遍复现，"
+        f"如果你想在量化小论坛里和 {username} 熟络起来，建议先挑他的一篇代表帖跑一遍复现，"
         f"带着自己的回测曲线、参数观察或遇到的具体边界问题去评论区留言交流；"
-        f"围绕 {market_domain} 市场细节与 {primary_type} 的实战改进点展开讨论，最容易触发深度互动。"
+        f"围绕 {topics_phrase or f'{market_domain} · {primary_type}'} 的实战改进点展开讨论，最容易触发深度互动。"
     )
 
     reading_order = [
         {
             "step": idx,
             "label": "入门破冰" if idx == 1 else ("核心精读" if idx == 2 else "进阶延伸"),
-            "title": mv.get("thread_title") or mv.get("move_name"),
-            "thread_id": mv.get("thread_id", ""),
-            "url": mv.get("url", ""),
-            "power_label": mv.get("power_label", ""),
+            "title": str(mv.get("thread_title") or mv.get("move_name") or ""),
+            "thread_id": str(mv.get("thread_id") or ""),
+            "url": str(mv.get("url") or ""),
+            "power_label": str(mv.get("power_label") or ""),
+            "reason": "",
         }
-        for idx, mv in enumerate(signature_moves[:3], start=1)
+        for idx, mv in enumerate(real_moves[:3], start=1)
     ]
 
+    top_short = _clean_post_title(str((top_move or {}).get("move_name") or "代表作"), 18)
     icebreakers = [
-        f"从他最拿手的「{primary_type}」切入，聊聊你复现《{(top_move or {}).get('move_name', '代表作')}》时的实测体感与改动思路",
-        f"探讨 {market_domain} 赛道的近期行情结构变化，分享你观察到的因子衰减或实盘摩擦细节",
+        f"从他拿手的「{primary_type}」切入，聊聊你复现《{top_short}》时的实测体感与改动思路",
+        f"探讨 {topics_phrase or market_domain} 赛道的近期表现，分享你观察到的因子衰减或实盘摩擦细节",
         f"在他常出没的「{chrono_label}」时段前后去原帖楼层认真反馈测试数据，更容易撞见本人在线回复",
     ]
-
+    ask_tips = (
+        "提问前先附上自己的参数口径、数据区间与已排查步骤，避免空手伸手要源码；指出真实细节问题往往最受这类资深实战作者欢迎。"
+        if archetype == "legend"
+        else "交流时带好自己的回测区间、参数设置和观察到的差异点，先分享自己的尝试再探讨细节，很容易聊得很深入。"
+    )
+    collab_style = (
+        f"适合与互补属性的坛友组队打船队任务——例如由 {username} 主导 {primary_type} 方向，搭档补强{'工程落地' if primary_type != '工程系' else '多因子/择时策略研究'}。"
+    )
     return {
+        "_template_ver": AUTO_GUIDE_TEMPLATE_VER,
+        "persona_archetype": archetype,
         "overview": f"{p1}\n\n{p2}\n\n{p3}",
         "icebreakers": icebreakers,
-        "ask_tips": "提问前先附上自己的参数口径、数据区间与已排查步骤，避免空手伸手要源码；指出真实细节问题往往最受这类实战作者欢迎。",
-        "collab_style": f"适合与互补属性的坛友组队打船队任务——例如由 {username} 主导 {primary_type} 方向，搭档补强{'工程落地' if primary_type != '工程系' else '多因子/择时策略研究'}。",
+        "ask_tips": ask_tips,
+        "collab_style": collab_style,
         "reading_order": reading_order,
     }
 
@@ -633,11 +882,15 @@ def build_auto_profile(
         v = int(t.get("vote_count") or 0)
         h = int(t.get("hulu_count") or 0)
         ess = bool(t.get("is_essence"))
-        parts = [f"{v} 籽"]
+        parts: list[str] = []
+        if v > 0:
+            parts.append(f"{v} 籽")
         if h > 0:
             parts.append(f"{h} 葫芦")
         if ess and h == 0:
             parts.append("精华")
+        if not parts:
+            parts.append("小组实验" if is_homework_thread(t) else "实验记录")
         elem = infer_single_thread_element(t, primary_type)
         snippet = re.sub(r"\s+", " ", str(t.get("snippet") or "")).strip()
         raw_title = str(t.get("title") or "").strip() or f"主题帖 #{t['id']}"
@@ -675,33 +928,38 @@ def build_auto_profile(
         era = dt.strftime("%Y.%m") if dt else "论坛足迹"
         elem = infer_single_thread_element(t, primary_type)
         raw_t = str(t.get("title") or "").strip() or f"主题帖 #{t['id']}"
+        tv = int(t.get("vote_count") or 0)
+        th = int(t.get("hulu_count") or 0)
+        stat_tail = (
+            f"（{tv} 籽 · {th} 葫芦）"
+            if (tv > 0 and th > 0)
+            else (f"（{tv} 籽）" if tv > 0 else (f"（{th} 葫芦）" if th > 0 else ""))
+        )
         evo.append({
             "stage": stage_labels[i],
             "era": era,
-            "form_name": f"{elem}初现" if i == 0 else (f"{elem}爆发" if i == 1 else f"{elem}近期形态"),
-            "highlight": f"发布《{raw_t[:30]}》（{int(t.get('vote_count') or 0)} 籽 · {int(t.get('hulu_count') or 0)} 葫芦）。",
+            "form_name": f"{elem}初现" if i == 0 else (f"{elem}进阶" if i == 1 else f"{elem}近期形态"),
+            "highlight": f"发布《{raw_t[:30]}》{stat_tail}。",
             "thread_id": str(t["id"]),
             "thread_title": raw_t,
         })
 
-    epithet_map = {
-        "工程系": "框架外挂匠人",
-        "AI原生系": "AI 量化先锋",
-        "空头系": "暗影空头猎手",
-        "多因子系": "因子炼金师",
-        "择时系": "周期风控舵手",
-        "轮动系": "多维轮动捕手",
-        "实盘系": "实盘铁血焊工",
-        "布道系": "社区布道导师",
-    }
-    epithet = epithet_map.get(primary_type, "实战派研究员")
+    archetype = resolve_auto_persona_archetype(
+        tier=rarity_info["code"],
+        total_votes=total_votes,
+        total_hulus=total_hulus,
+        essence_count=essence_count,
+    )
+    epithet = build_auto_epithet(primary_type, archetype)
     count_label = f"{len(analysis_pool)}+" if has_more_sample else str(len(analysis_pool))
     top_title = str(by_impact[0].get("title") or "").strip() if by_impact else "多篇实战帖"
+    norm_dom = normalize_market_domain(market_domain)
+    norm_elem = normalize_element(primary_type)
     social_guide = build_auto_social_guide(
         username=username,
-        primary_type=normalize_element(primary_type),
+        primary_type=norm_elem,
         secondary_type=normalize_element(secondary_type, "") if secondary_type else "",
-        market_domain=normalize_market_domain(market_domain),
+        market_domain=norm_dom,
         domain_tags=domain_tags,
         habitat_boards=habitat_boards,
         chrono_label=clock["chrono_label"],
@@ -711,6 +969,16 @@ def build_auto_profile(
         sample_threads_label=count_label,
         essence_count=essence_count,
         signature_moves=moves,
+        tier=rarity_info["code"],
+        homework_skipped=homework_skipped,
+    )
+    one_liner = build_auto_one_liner(
+        habitat_boards=habitat_boards,
+        market_domain=norm_dom,
+        primary_type=norm_elem,
+        top_title=top_title,
+        archetype=archetype,
+        homework_skipped=homework_skipped,
     )
 
     return {
@@ -720,15 +988,15 @@ def build_auto_profile(
         "title_epithet": epithet,
         "tier": rarity_info["code"],
         "rarity_detail": rarity_info,
-        "market_domain": normalize_market_domain(market_domain),
-        "market_domain_meta": MARKET_DOMAINS[normalize_market_domain(market_domain)],
+        "market_domain": norm_dom,
+        "market_domain_meta": MARKET_DOMAINS[norm_dom],
         "domain_tags": domain_tags,
-        "primary_type": normalize_element(primary_type),
+        "primary_type": norm_elem,
         "secondary_type": normalize_element(secondary_type, "") if secondary_type else "",
         "analysis_depth": "auto_fast",
-        "one_liner": f"常驻{'、'.join(habitat_boards[:2])}的{market_domain}·{primary_type}实战派，代表作《{top_title[:24]}》。",
-        "ability_name": f"{primary_type}专精",
-        "ability_desc": ELEMENT_TYPES.get(primary_type, {}).get("desc", "专注于量化实战策略与经验分享。"),
+        "one_liner": one_liner,
+        "ability_name": f"{norm_elem}探索" if archetype == "peer" else f"{norm_elem}专精",
+        "ability_desc": ELEMENT_TYPES.get(norm_elem, {}).get("desc", "专注于量化实战策略与经验分享。"),
         "quirk_name": "出没节律",
         "quirk_desc": f"发帖时间戳集中在 {clock['chrono_label']}，可见样本内留下 {count_label} 篇主题帖。",
         "signature_quote": str(by_impact[0].get("snippet") or "")[:90] if by_impact and by_impact[0].get("snippet") else "",
@@ -759,10 +1027,14 @@ def build_auto_profile(
         "signature_moves": moves,
         "social_guide": social_guide,
         "lore_notes": [
-            f"修炼流派：{market_domain}（{' / '.join(domain_tags)}） ｜ 常驻版块：{' · '.join(habitat_boards)}",
-            f"代表作最高单帖：{max_single_votes} 籽（《{top_title}》）" if by_impact else "",
+            f"修炼流派：{norm_dom}（{' / '.join(domain_tags)}） ｜ 常驻版块：{' · '.join(habitat_boards)}",
+            (
+                f"代表作最高单帖：{max_single_votes} 籽（《{top_title}》）"
+                if (by_impact and max_single_votes > 0)
+                else f"当前收录 {count_label} 篇公开实验记录，点「AI 扩写攻略」可精读正文提炼专属画像"
+            ),
         ],
-        "tags": [t for t in [market_domain, primary_type, secondary_type, habitat_boards[0] if habitat_boards else ""] if t],
+        "tags": [t for t in [norm_dom, norm_elem, secondary_type, habitat_boards[0] if habitat_boards else ""] if t],
     }
 
 

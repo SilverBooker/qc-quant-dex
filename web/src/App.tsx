@@ -716,9 +716,9 @@ export default function App() {
     if (!adapter) return;
     playPixelClick();
     const prompt = [
-      `请用彩虹小图鉴（qc-quant-dex）深度鉴定「${card.username}」（author_id=${card.author_id}）并撰写完整大神社交攻略：`,
-      `1. 调 collect_author_dossier(author_query="${card.author_id}", max_threads=3) 精读代表作与去水评论区；`,
-      `2. 核实其修炼流派（A股/B圈/科学家/AB双修/B科双修/A科双修/AB科三修）、双属性、三段进化、四大招牌招式、原帖金句，并撰写 300-500 字长文大神社交攻略（social_guide：人物全貌、破冰话题、提问建议、入坑必读顺序），调 upsert_god_profile 写入彩虹小图鉴。`,
+      `请用彩虹小图鉴（qc-quant-dex）深度鉴定「${card.username}」（author_id=${card.author_id}）并撰写贴合实际的论坛社交攻略：`,
+      `1. 调 collect_author_dossier(author_query="${card.author_id}", max_threads=3) 精读其原帖正文与去水评论区；`,
+      `2. 严格按真实发帖内容与段位实事求是定位（普通/成长中同学请用「同路研友」口吻提炼其具体研究方向与交流切入点，切忌把 0 籽或少量作业帖尬吹成封神大佬），核实 7 档流派（A股/B圈/科学家/AB双修/B科双修/A科双修/AB科三修）、双属性、三段进化、招牌帖子、真实金句，并撰写 300-500 字社交攻略（social_guide：人物全貌、破冰话题、交流贴士、组队定位、入坑必读 reading_order 含 step/label/title/thread_id/reason），调 upsert_god_profile 写入彩虹小图鉴。`,
     ].join('\n');
     const res = await adapter.sendToChat(prompt);
     if (res.sent) {
@@ -1349,11 +1349,26 @@ export default function App() {
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-xs font-black text-sky-300 inline-flex items-center gap-1.5">
                           <ScrollText className="w-3.5 h-3.5" />
-                          <span>人物全貌长文 · 论坛社交攻略</span>
+                          <span>
+                            {rarityCode === 'N' && !selectedCard.special_role
+                              ? '训练家速写 · 同路交友攻略'
+                              : '人物全貌长文 · 论坛社交攻略'}
+                          </span>
                         </span>
-                        <span className="text-[10px] font-mono px-2 py-0.5 bg-black/50 border border-slate-700 text-slate-300">
-                          {selectedCard.analysis_depth === 'ai_deep' ? '✦ AI 深度精读版' : '自动建档版 · 可一键扩写'}
-                        </span>
+                        {selectedCard.analysis_depth === 'ai_deep' ? (
+                          <span className="text-[10px] font-mono px-2 py-0.5 bg-purple-500/20 border border-purple-400/50 text-purple-200">
+                            ✦ AI 深度精读版
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => triggerDeepUpgrade(selectedCard)}
+                            className="text-[10px] font-mono px-2 py-0.5 bg-purple-500/15 hover:bg-purple-500/30 border border-purple-400/50 text-purple-200 cursor-pointer"
+                            title="当前为 0-Token 自动速写版，点击生成 AI 精读原帖正文指令"
+                          >
+                            ⚡ 自动速写版 · 点此 AI 深度精读
+                          </button>
+                        )}
                       </div>
 
                       <div className="space-y-2 text-xs text-slate-200 leading-relaxed">
@@ -1388,7 +1403,9 @@ export default function App() {
 
                         <div className="p-3 bg-slate-900/85 border-2 border-amber-500/35 space-y-2">
                           <div>
-                            <div className="text-xs font-black text-amber-300">提问礼仪与避坑贴士</div>
+                            <div className="text-xs font-black text-amber-300">
+                              {rarityCode === 'N' && !selectedCard.special_role ? '同路交流小贴士' : '提问礼仪与避坑贴士'}
+                            </div>
                             <p className="text-[11.5px] text-slate-300 leading-snug mt-1">
                               {selectedCard.social_guide.ask_tips}
                             </p>

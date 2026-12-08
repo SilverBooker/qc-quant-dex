@@ -201,3 +201,40 @@ def test_auto_profile_truncation_label_and_storage_export(tmp_path: Path) -> Non
     assert rd0["url"] == "https://bbs.quantclass.cn/thread/75793"
     assert rd0["power_label"] == "432 籽 · 23 葫芦"
     assert "打脸" in rd0["reason"]
+
+    # Grounded peer copywriting for 0-seed/0-hulu N-tier trainers (zero cringe praise!)
+    peer_card = build_auto_profile(
+        author_id="41911",
+        username="茶里芒果",
+        threads=[
+            {
+                "id": "81001",
+                "title": "【茶里芒果】小市值成长基本面优化_49.62%_-51.01%_0.97",
+                "category": {"id": 50, "name": "选股策略小组-1期-2024"},
+                "created_at": "2024-12-10T15:30:00+08:00",
+                "vote_count": 0,
+                "hulu_count": 0,
+                "is_essence": False,
+                "snippet": "策略在2019年后的表现还是比单一小市值稳健",
+            },
+            {
+                "id": "81002",
+                "title": "【查理芒果】基于成交额缩波、市值和Ret因子构建的选股策略_71.11%_-45.18%_1.64",
+                "category": {"id": 51, "name": "2号选股策略小组-1期-2025"},
+                "created_at": "2025-03-10T16:20:00+08:00",
+                "vote_count": 0,
+                "hulu_count": 0,
+                "is_essence": False,
+                "snippet": "过滤科创板及4月季节性",
+            },
+        ],
+    )
+    assert peer_card["tier"] == "N"
+    assert peer_card["title_epithet"] == "因子探索者"
+    ov = peer_card["social_guide"]["overview"]
+    assert "0 篇精华帖" not in ov
+    assert "广受好评" not in ov
+    assert "（0 籽）" not in ov
+    assert "同路战友" in ov
+    assert "小市值" in ov
+    assert peer_card["signature_moves"][0]["power_label"] == "实验记录"

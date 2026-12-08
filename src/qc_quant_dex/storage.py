@@ -23,7 +23,16 @@ from .config import (
     normalize_tier,
 )
 from .presets import get_preset_profiles
-from .profiler import build_auto_social_guide, infer_market_domain, normalize_social_guide
+from .profiler import (
+    AUTO_GUIDE_TEMPLATE_VER,
+    VETERAN_EPITHET_MAP,
+    build_auto_epithet,
+    build_auto_one_liner,
+    build_auto_social_guide,
+    infer_market_domain,
+    normalize_social_guide,
+    resolve_auto_persona_archetype,
+)
 from .roles import ROLE_PRIORITY, SPECIAL_ROLES, apply_sovereign_bonuses, normalize_special_role, resolve_special_role
 
 
@@ -278,6 +287,8 @@ class QuantDexStorage:
                 sample_threads_label=str(stats.get("sample_threads_label") or stats.get("sample_threads") or 1),
                 essence_count=essence_count,
                 signature_moves=list(merged.get("signature_moves") or []),
+                tier=merged["tier"],
+                homework_skipped=int(stats.get("homework_skipped") or 0),
             )
         else:
             merged["social_guide"] = normalize_social_guide(
@@ -462,6 +473,60 @@ class QuantDexStorage:
             dynamic_roster=self.get_dynamic_role_roster(),
         )
         apply_sovereign_bonuses(data, role_meta)
+        # Auto-upgrade legacy v1 auto_fast cards (like 0-seed N-tier trainers) on read without touching ai_deep!
+        if str(data.get("analysis_depth") or "auto_fast") != "ai_deep" and str(data.get("author_id") or "") != "5091":
+            sg_cur = data.get("social_guide") if isinstance(data.get("social_guide"), dict) else {}
+            if sg_cur.get("_template_ver") != AUTO_GUIDE_TEMPLATE_VER:
+                moves_list = list(data.get("signature_moves") or [])
+                for mv in moves_list:
+                    if isinstance(mv, dict) and not mv.get("is_sovereign_move") and str(mv.get("power_label") or "").strip() == "0 籽":
+                        mv["power_label"] = "实验记录"
+                hw_skip = int(st.get("homework_skipped") or 0)
+                ess_cnt = int(st.get("essence_count") or row["essence_count"] or 0)
+                arch = resolve_auto_persona_archetype(
+                    tier=str(data.get("tier") or "N"),
+                    total_votes=v,
+                    total_hulus=h,
+                    essence_count=ess_cnt,
+                    has_sovereign_role=bool(role_meta),
+                )
+                spot = sg_cur.get("sovereign_spotlight")
+                upgraded_sg = build_auto_social_guide(
+                    username=str(data.get("username") or row["username"]),
+                    primary_type=str(data.get("primary_type") or row["primary_type"]),
+                    secondary_type=str(data.get("secondary_type") or ""),
+                    market_domain=dom,
+                    domain_tags=list(data.get("domain_tags") or [dom]),
+                    habitat_boards=list(data.get("habitat_boards") or []),
+                    chrono_label=str(data.get("chrono_label") or "活跃"),
+                    active_span=str(data.get("active_span") or "论坛足迹"),
+                    total_votes=v,
+                    total_hulus=h,
+                    sample_threads_label=str(st.get("sample_threads_label") or st.get("sample_threads") or 1),
+                    essence_count=ess_cnt,
+                    signature_moves=moves_list,
+                    tier=str(data.get("tier") or "N"),
+                    homework_skipped=hw_skip,
+                    has_sovereign_role=bool(role_meta),
+                )
+                if spot:
+                    upgraded_sg["sovereign_spotlight"] = spot
+                data["social_guide"] = upgraded_sg
+                data["signature_moves"] = moves_list
+                if arch == "peer":
+                    if str(data.get("title_epithet") or "") in VETERAN_EPITHET_MAP.values():
+                        data["title_epithet"] = build_auto_epithet(str(data.get("primary_type") or ""), "peer")
+                    real_m = [m for m in moves_list if isinstance(m, dict) and not m.get("is_sovereign_move")]
+                    top_t = str((real_m[0].get("thread_title") or real_m[0].get("move_name")) if real_m else "实战实验")
+                    if "实战派，代表作" in str(data.get("one_liner") or ""):
+                        data["one_liner"] = build_auto_one_liner(
+                            habitat_boards=list(data.get("habitat_boards") or []),
+                            market_domain=dom,
+                            primary_type=str(data.get("primary_type") or ""),
+                            top_title=top_t,
+                            archetype="peer",
+                            homework_skipped=hw_skip,
+                        )
         if data.get("social_guide"):
             data["social_guide"] = normalize_social_guide(
                 data.get("social_guide"),
