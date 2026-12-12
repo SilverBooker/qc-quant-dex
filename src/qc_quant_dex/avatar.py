@@ -5,8 +5,10 @@ from __future__ import annotations
 import base64
 import io
 import ipaddress
+import shutil
 import socket
 import ssl
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -100,9 +102,32 @@ def fetch_pasted_image_url(raw_url: str, *, timeout_sec: int = 8) -> str:
             "建议在浏览器右键头像『复制图片』，回来按 Cmd+V 直接粘贴。"
         ) from exc
     except urllib.error.URLError as exc:
-        raise ValueError(
-            f"无法下载该图片地址（{exc.reason}）。建议直接右键头像『复制图片』后按 Cmd+V 粘贴。"
-        ) from exc
+        # Fallback to system curl (handles macOS Keychain / local proxy certificates cleanly)
+        curl_bin = shutil.which("curl")
+        if not curl_bin:
+            raise ValueError(
+                f"无法下载该图片地址（{exc.reason}）。建议直接右键头像『复制图片』后按 Cmd+V 粘贴。"
+            ) from exc
+        proc = subprocess.run(
+            [curl_bin, "-sSL", "--max-time", str(timeout_sec), "--max-filesize", str(MAX_DOWNLOAD_BYTES), url],
+            capture_output=True,
+            timeout=timeout_sec + 3,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            raise ValueError(
+                f"无法下载该图片地址（{exc.reason}）。建议直接右键头像『复制图片』后按 Cmd+V 粘贴。"
+            ) from exc
+        data = proc.stdout
+        if data.startswith(b"\x89PNG"):
+            ctype = "image/png"
+        elif data.startswith(b"\xff\xd8\xff"):
+            ctype = "image/jpeg"
+        elif data.startswith(b"RIFF") and b"WEBP" in data[:16]:
+            ctype = "image/webp"
+        elif data.startswith((b"GIF87a", b"GIF89a")):
+            ctype = "image/gif"
+        else:
+            raise ValueError("该链接返回的不是可直接读取的公开图片，建议右键『复制图片』后 Cmd+V 粘贴。") from exc
 
     final_bytes, final_mime = _maybe_resize_image(data, ctype)
     b64 = base64.b64encode(final_bytes).decode("ascii")

@@ -14,6 +14,7 @@ from qc_quant_dex.profiler import (
     infer_market_domain,
     is_water_reply,
 )
+from qc_quant_dex.public_profile import build_vote_dna, parse_public_user_payload
 from qc_quant_dex.storage import QuantDexStorage
 
 
@@ -230,7 +231,10 @@ def test_auto_profile_truncation_label_and_storage_export(tmp_path: Path) -> Non
         ],
     )
     assert peer_card["tier"] == "N"
-    assert peer_card["title_epithet"] == "因子探索者"
+    assert peer_card["title_epithet"]
+    assert not any(w in peer_card["title_epithet"] for w in ("宗师", "大佬", "神", "统领", "掌门"))
+    assert peer_card["ability_name"] and not peer_card["ability_name"].endswith("专精")
+    assert peer_card["quirk_name"] != "出没节律"
     ov = peer_card["social_guide"]["overview"]
     assert "0 篇精华帖" not in ov
     assert "广受好评" not in ov
@@ -238,3 +242,83 @@ def test_auto_profile_truncation_label_and_storage_export(tmp_path: Path) -> Non
     assert "同路战友" in ov
     assert "小市值" in ov
     assert peer_card["signature_moves"][0]["power_label"] == "实验记录"
+
+    # Rich v3 epithet engine produces diverse, quant-native titles instead of colliding on one string
+    diverse_titles = {
+        build_auto_profile(
+            author_id=str(70000 + i),
+            username=f"选手{i}",
+            threads=[
+                {
+                    "id": str(90000 + i),
+                    "title": title,
+                    "created_at": ts,
+                    "vote_count": 120,
+                    "hulu_count": 12,
+                    "is_essence": True,
+                }
+            ],
+        )["title_epithet"]
+        for i, (title, ts) in enumerate([
+            ("B圈永续空头防轧空与负资费防守策略", "2026-08-01T20:00:00+08:00"),
+            ("A股小市值选股与微盘过滤实验", "2026-08-02T14:00:00+08:00"),
+            ("彩虹MCP智能体与Agent自动化投研插件", "2026-08-03T02:15:00+08:00"),
+            ("Polars非侵入式回测加速外挂框架", "2026-08-04T21:30:00+08:00"),
+            ("风火轮ETF轮动风格切换实战", "2026-08-05T09:25:00+08:00"),
+        ])
+    }
+    assert len(diverse_titles) >= 4
+
+
+def test_public_profile_and_vote_dna_parser() -> None:
+    user_payload = {
+        "data": {
+            "id": "50",
+            "attributes": {
+                "username": "gcouple.J",
+                "userType": 4,
+                "honoraryTitle": None,
+                "voteRecordCount": 61,
+                "avatarUrl": "https://bbs.quantclass.cn/storage/avatars/000/00/00/50.png",
+                "hulu": {"gold": 20, "gold_cum": 20, "silver": 14, "silver_cum": 1023, "platinum": 1},
+            },
+        }
+    }
+    parsed = parse_public_user_payload(user_payload)
+    assert parsed is not None
+    assert parsed["platinum_hulus"] == 1
+    assert parsed["total_silver_verified"] == 2014
+    assert parsed["verified_gold"] == 20 and parsed["verified_silver"] == 14
+    assert parsed["avatar_url"].startswith("https://bbs.quantclass.cn/")
+
+    votes_payload = {
+        "data": [
+            {
+                "id": "89489",
+                "attributes": {"title": "谁说仅合约域没有好的空头策略？", "voteCount": 356, "isEssence": True, "createdAt": "2026-09-19T12:00:00+08:00"},
+                "relationships": {"user": {"data": {"id": "92506"}}, "category": {"data": {"id": "1"}}},
+            },
+            {
+                "id": "96197",
+                "attributes": {"title": "【开源分享】AI量化研报自动抓取流水线", "voteCount": 155, "isEssence": False, "createdAt": "2026-12-05T12:00:00+08:00"},
+                "relationships": {"user": {"data": {"id": "39637"}}, "category": {"data": {"id": "1"}}},
+            },
+        ],
+        "included": [
+            {"type": "users", "id": "92506", "attributes": {"username": "杯莫停"}},
+            {"type": "users", "id": "39637", "attributes": {"username": "我要吃汉堡啊"}},
+            {"type": "categories", "id": "1", "attributes": {"name": "策略分享会"}},
+        ],
+    }
+    dna = build_vote_dna(
+        author_id="42467",
+        username="李和邪",
+        own_domain="B圈",
+        own_element="工程系",
+        vote_record_count=322,
+        votes_payload=votes_payload,
+    )
+    assert dna["vote_record_count"] == 322
+    assert dna["sample_voted_count"] == 2
+    assert dna["top_voted_authors"][0]["username"] in ("杯莫停", "我要吃汉堡啊")
+    assert "322 次投籽" in dna["contrast_insight"]

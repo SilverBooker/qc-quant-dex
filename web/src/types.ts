@@ -161,6 +161,37 @@ export interface SampleStats {
   scope_note: string;
 }
 
+export interface VoteDnaAuthor {
+  author_id: string;
+  username: string;
+  count: number;
+}
+
+export interface VoteDnaThread {
+  thread_id: string;
+  title: string;
+  author_id: string;
+  author: string;
+  category: string;
+  votes: number;
+  is_essence: boolean;
+  created_at: string;
+  url: string;
+}
+
+export interface VoteDna {
+  vote_record_count: number;
+  sample_voted_count: number;
+  preferred_domain: string;
+  preferred_element: string;
+  preferred_secondary?: string;
+  essence_ratio: number;
+  top_voted_authors: VoteDnaAuthor[];
+  recent_voted: VoteDnaThread[];
+  contrast_insight: string;
+  synced_at?: string;
+}
+
 export interface GodProfile {
   author_id: string;
   dex_no: string;
@@ -209,6 +240,10 @@ export interface GodProfile {
   special_role?: SpecialRoleCode | '';
   special_role_meta?: SpecialRoleMeta | null;
   manual_role?: string;
+  honorary_title?: string;
+  platinum_hulus?: number;
+  public_user_type?: number;
+  vote_dna?: VoteDna | null;
 }
 
 export interface EncounterItem {

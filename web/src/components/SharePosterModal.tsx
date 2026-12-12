@@ -12,13 +12,14 @@ import {
 } from 'lucide-react';
 import {
   ELEMENT_COLORS,
+  FOIL_CRAFTS,
   MARKET_DOMAIN_COLORS,
   RARITY_COLORS,
   getDefaultFoilCraft,
   getFoilCraftLabel,
   type FoilCraftCode,
 } from './TcgCard3D';
-import { resolvePixelArtSpec } from './PixelCreatureArt';
+import { deriveFlavorStamps, resolvePixelArtSpec } from './PixelCreatureArt';
 import { playPixelClick, playShutterSnap } from '../sound';
 import type { GodProfile, MarketDomainCode, RadarStats, RarityCode } from '../types';
 
@@ -46,6 +47,7 @@ interface SharePosterModalProps {
   card: GodProfile;
   foilCraft?: FoilCraftCode;
   artVariant?: number;
+  preferPixelArt?: boolean;
   runtimeMode?: 'mcp-app' | 'web';
   onExportPosterPng?: (opts: {
     png_base64: string;
@@ -237,6 +239,22 @@ function drawPixelSpriteOnCanvas(
     bgGrad.addColorStop(0, '#09061c');
     bgGrad.addColorStop(0.55, '#2b1358');
     bgGrad.addColorStop(1, '#081226');
+  } else if (spec.biome === 'candle-dojo') {
+    bgGrad.addColorStop(0, '#170815');
+    bgGrad.addColorStop(0.5, '#3b0d24');
+    bgGrad.addColorStop(1, '#0d1e15');
+  } else if (spec.biome === 'server-vault') {
+    bgGrad.addColorStop(0, '#040914');
+    bgGrad.addColorStop(0.55, '#0b203b');
+    bgGrad.addColorStop(1, '#040812');
+  } else if (spec.biome === 'alchemy-lab') {
+    bgGrad.addColorStop(0, '#120624');
+    bgGrad.addColorStop(0.55, '#2e1065');
+    bgGrad.addColorStop(1, '#063327');
+  } else if (spec.biome === 'moon-base') {
+    bgGrad.addColorStop(0, '#02040d');
+    bgGrad.addColorStop(0.55, '#0a1026');
+    bgGrad.addColorStop(1, '#1e293b');
   } else {
     bgGrad.addColorStop(0, '#070b1a');
     bgGrad.addColorStop(0.55, '#13203d');
@@ -245,42 +263,152 @@ function drawPixelSpriteOnCanvas(
   ctx.fillStyle = bgGrad;
   ctx.fillRect(x, y, w, h);
 
+  // Starfield
   ctx.fillStyle = '#ffffff';
-  for (let i = 0; i < 12; i++) {
-    ctx.globalAlpha = 0.65;
+  for (let i = 0; i < 14; i++) {
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = i % 4 === 0 ? '#fef08a' : i % 3 === 0 ? '#bae6fd' : '#ffffff';
     const sx0 = x + ((spec.seed * (i + 3) * 19) % (w - 16)) + 8;
-    const sy0 = y + ((spec.seed * (i + 5) * 13) % Math.floor(h * 0.45)) + 8;
+    const sy0 = y + ((spec.seed * (i + 5) * 13) % Math.floor(h * 0.48)) + 8;
     ctx.fillRect(sx0, sy0, i % 3 === 0 ? 3 : 2, i % 3 === 0 ? 3 : 2);
   }
-  ctx.globalAlpha = 0.35;
+
+  // Rich 10-biome pixel scenery
+  ctx.globalAlpha = 0.72;
   if (spec.biome === 'aurora-glacier') {
     ctx.fillStyle = '#4ade80';
     ctx.fillRect(x, y + 18, w * 0.65, 8);
     ctx.fillStyle = '#38bdf8';
     ctx.fillRect(x + w * 0.25, y + 28, w * 0.75, 8);
+    ctx.fillStyle = '#c084fc';
+    ctx.fillRect(x + w * 0.45, y + 38, w * 0.55, 6);
+    ctx.fillStyle = '#082f49';
+    ctx.fillRect(x, y + h - 32, w, 32);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillRect(x, y + h - 32, w, 3);
   } else if (spec.biome === 'magma-forge') {
+    ctx.fillStyle = '#2b0c12';
+    ctx.beginPath();
+    ctx.moveTo(x, y + h - 30);
+    ctx.lineTo(x + 30, y + h - 78);
+    ctx.lineTo(x + 62, y + h - 30);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x + w - 62, y + h - 30);
+    ctx.lineTo(x + w - 28, y + h - 84);
+    ctx.lineTo(x + w, y + h - 30);
+    ctx.fill();
+    ctx.fillStyle = '#450a0a';
+    ctx.fillRect(x, y + h - 30, w, 30);
     ctx.fillStyle = '#f97316';
-    ctx.fillRect(x, y + h - 28, w, 28);
+    ctx.fillRect(x, y + h - 30, w, 5);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x + 18, y + h - 18, 42, 4);
   } else if (spec.biome === 'sky-island') {
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(x + 12, y + 20, 32, 8);
+    ctx.fillRect(x + w - 42, y + 26, 30, 8);
     ctx.fillStyle = '#22c55e';
-    ctx.fillRect(x + 22, y + h - 30, w - 44, 10);
+    ctx.fillRect(x + 22, y + h - 32, w - 44, 10);
     ctx.fillStyle = '#78350f';
-    ctx.fillRect(x + 34, y + h - 20, w - 68, 12);
+    ctx.fillRect(x + 34, y + h - 22, w - 68, 12);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(x + w - 48, y + h - 26, 9, 26);
+  } else if (spec.biome === 'oriental-peak') {
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(x + 18, y + 16, 28, 28);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(x + 22, y + 20, 20, 20);
+    ctx.fillStyle = '#2a0a14';
+    ctx.fillRect(x + w - 44, y + h - 68, 32, 5);
+    ctx.fillRect(x + w - 40, y + h - 63, 24, 33);
+    ctx.fillStyle = '#1f0910';
+    ctx.fillRect(x, y + h - 30, w, 30);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(x, y + h - 30, w, 3);
+  } else if (spec.biome === 'cosmic-nebula') {
+    ctx.fillStyle = '#c084fc';
+    ctx.fillRect(x + 16, y + 20, 20, 20);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(x + 8, y + 28, 36, 4);
+    ctx.fillStyle = '#1e1b4b';
+    ctx.fillRect(x + 24, y + h - 32, w - 48, 18);
+    ctx.fillStyle = '#a855f7';
+    ctx.fillRect(x + 30, y + h - 34, w - 60, 4);
+  } else if (spec.biome === 'candle-dojo') {
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(x + 10, y + 36, 40, 5);
+    ctx.fillRect(x + 16, y + 41, 5, h - 71);
+    ctx.fillRect(x + 38, y + 41, 5, h - 71);
+    [26, 40, 54, 68].forEach((bh, idx) => {
+      const bx0 = x + w - 58 + idx * 13;
+      ctx.fillStyle = idx === 1 ? '#ef4444' : '#22c55e';
+      ctx.fillRect(bx0, y + h - 30 - bh, 8, bh);
+    });
+    ctx.fillStyle = '#0d1a14';
+    ctx.fillRect(x, y + h - 30, w, 30);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(x, y + h - 30, w, 3);
+  } else if (spec.biome === 'server-vault') {
+    [10, 32, w - 46, w - 24].forEach((rx0, idx) => {
+      ctx.fillStyle = '#0c192c';
+      ctx.fillRect(x + rx0, y + 24, 18, h - 54);
+      for (let j = 0; j < 6; j++) {
+        ctx.fillStyle = (idx + j) % 3 === 0 ? '#4ade80' : (idx + j) % 3 === 1 ? '#38bdf8' : '#facc15';
+        ctx.fillRect(x + rx0 + 3, y + 32 + j * 14, 4, 4);
+      }
+    });
+    ctx.fillStyle = '#050b18';
+    ctx.fillRect(x, y + h - 30, w, 30);
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(x, y + h - 30, w, 3);
+  } else if (spec.biome === 'alchemy-lab') {
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 14, y + 22, 24, 24);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(x + 16, y + h - 46, 12, 16);
+    ctx.fillStyle = '#e879f9';
+    ctx.fillRect(x + w - 28, y + h - 50, 12, 20);
+    ctx.fillStyle = '#120b24';
+    ctx.fillRect(x, y + h - 30, w, 30);
+    ctx.fillStyle = '#c084fc';
+    ctx.fillRect(x, y + h - 30, w, 3);
+  } else if (spec.biome === 'moon-base') {
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(x + 16, y + 14, 24, 24);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(x + 20, y + 18, 9, 8);
+    ctx.fillRect(x + 26, y + 26, 9, 8);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x + w - 30, y + h - 64, 10, 26);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(x + w - 28, y + h - 70, 6, 6);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x + w - 28, y + h - 38, 6, 8);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(x, y + h - 30, w, 30);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(x, y + h - 30, w, 3);
   } else {
     ctx.fillStyle = c1;
-    ctx.fillRect(x, y + h - 34, w, 2);
+    ctx.fillRect(x, y + h - 32, w, 2);
     for (let i = 0; i < 11; i++) {
       const ch = 14 + ((i * 19 + spec.seed) % 34);
       ctx.fillStyle = i % 3 === 0 ? c2 : c1;
-      ctx.fillRect(x + 8 + i * Math.floor(w / 11), y + h - 34 - ch, 8, ch);
+      ctx.fillRect(x + 8 + i * Math.floor(w / 11), y + h - 32 - ch, 8, ch);
     }
   }
   ctx.globalAlpha = 1;
 
-  const pixelSize = Math.floor((Math.min(w, h) * 0.62) / 16);
+  // Pedestal glow shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.52)';
+  ctx.fillRect(x + Math.round(w * 0.24), y + h - 36, Math.round(w * 0.52), 8);
+
+  const pixelSize = Math.floor((Math.min(w, h) * 0.6) / 16);
   const sprW = pixelSize * 16;
   const sx = Math.round(x + (w - sprW) / 2);
-  const sy = Math.round(y + (h - sprW) / 2 - 4);
+  const sy = Math.round(y + (h - sprW) / 2 - 6);
 
   ctx.imageSmoothingEnabled = false;
   spec.creature.matrix.forEach((row, ry) => {
@@ -294,14 +422,25 @@ function drawPixelSpriteOnCanvas(
 
   if (card.tier === 'UR') {
     ctx.fillStyle = '#fbbf24';
-    ctx.fillRect(sx + sprW / 2 - 16, sy - 16, 32, 8);
-    ctx.fillRect(sx + sprW / 2 - 16, sy - 22, 6, 8);
-    ctx.fillRect(sx + sprW / 2 - 3, sy - 25, 6, 11);
-    ctx.fillRect(sx + sprW / 2 + 10, sy - 22, 6, 8);
+    ctx.fillRect(sx + sprW / 2 - 16, sy - 14, 32, 7);
+    ctx.fillRect(sx + sprW / 2 - 16, sy - 20, 6, 7);
+    ctx.fillRect(sx + sprW / 2 - 3, sy - 23, 6, 10);
+    ctx.fillRect(sx + sprW / 2 + 10, sy - 20, 6, 7);
   } else if (card.tier === 'SSR') {
     ctx.fillStyle = '#fef08a';
-    ctx.fillRect(sx + sprW / 2 - 22, sy - 14, 44, 4);
+    ctx.fillRect(sx + sprW / 2 - 22, sy - 12, 44, 4);
   }
+
+  // Bottom Pixel Specimen Nameplate inside Artwork Box
+  const specTag = `${spec.isShiny ? '★' : ''}${spec.creature.name}·${spec.biomeLabel}`;
+  ctx.fillStyle = 'rgba(6, 10, 20, 0.84)';
+  ctx.fillRect(x + 4, y + h - 21, w - 8, 16);
+  ctx.strokeStyle = spec.isShiny ? 'rgba(250, 204, 21, 0.7)' : 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 4, y + h - 21, w - 8, 16);
+  ctx.fillStyle = spec.isShiny ? '#fef08a' : '#e2e8f0';
+  ctx.font = `700 9px ${MONO_STACK}`;
+  ctx.fillText(fitSingleLine(ctx, specTag, w - 14), x + 7, y + h - 9.5);
 
   ctx.save();
   ctx.globalAlpha = 0.16;
@@ -421,7 +560,7 @@ function paintPosterCanvas(
   let totalH = 28; // top padding
   if (roleMeta) totalH += 42; // VIP top banner
   totalH += 52; // brand bar + divider
-  totalH += artSize + 20; // hero card stage
+  totalH += artSize + 28; // hero card stage + flavor stamps row
   if (modules.showHuluStats) totalH += huluBoxH + 14;
   if (modules.showRadar) totalH += 208 + 14;
   if (movesBoxH > 0) totalH += movesBoxH + 14;
@@ -528,7 +667,11 @@ function paintPosterCanvas(
 
   // 2. Top Brand Bar (strictly bounded before Rarity Pill!)
   const activeCraft = foilCraft || getDefaultFoilCraft(card);
-  const craftDisplay = roleMeta ? roleMeta.exclusive_foil_label : getFoilCraftLabel(activeCraft);
+  const craftDisplay = foilCraft
+    ? getFoilCraftLabel(foilCraft)
+    : roleMeta
+      ? roleMeta.exclusive_foil_label
+      : getFoilCraftLabel(activeCraft);
   const tierLabel = `${tier} · ${rInfo.label}`;
   ctx.font = `900 13px ${FONT_STACK}`;
   const tw = ctx.measureText(tierLabel).width + 22;
@@ -627,21 +770,42 @@ function paintPosterCanvas(
     ctx.fillText(line, rx, y + 108 + idx * 19);
   });
 
-  // Stars & Habitat
+  // Stars & Habitat + Flavor Stamps
   const stars = '★'.repeat(card.tier_meta?.stars || 3);
   ctx.fillStyle = '#fbbf24';
   ctx.font = `700 13px ${FONT_STACK}`;
-  ctx.fillText(stars, rx, y + 168);
+  ctx.fillText(stars, rx, y + 160);
   const starsW = ctx.measureText(stars).width;
   ctx.fillStyle = '#94a3b8';
   ctx.font = `11px ${MONO_STACK}`;
   ctx.fillText(
     fitSingleLine(ctx, `活跃 ${card.active_span || '量化小论坛'}`, rw - starsW - 12),
     rx + starsW + 10,
-    y + 167
+    y + 159
   );
 
-  y += artSize + 20;
+  // Fun Quant Flavor Stamps Row
+  const artSpec = resolvePixelArtSpec(card, elem1.main, elem2.main, artVariant);
+  const stamps = deriveFlavorStamps(card, !avatarImg && artSpec.isShiny);
+  let fx = rx;
+  ctx.font = `800 10px ${FONT_STACK}`;
+  stamps.forEach((st) => {
+    const txt = `${st.icon} ${st.label}`;
+    const sw0 = ctx.measureText(txt).width + 12;
+    if (fx + sw0 <= W - pad) {
+      drawRoundedRect(ctx, fx, y + 168, sw0, 18, 3);
+      ctx.fillStyle = st.bg;
+      ctx.fill();
+      ctx.strokeStyle = st.border;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = st.color;
+      ctx.fillText(txt, fx + 6, y + 180.5);
+      fx += sw0 + 5;
+    }
+  });
+
+  y += artSize + 28;
 
   // 4. Module 1: Gold/Silver Hulu & Seed Medals (dynamic 1-2 line formula, zero overflow!)
   if (modules.showHuluStats) {
@@ -914,6 +1078,7 @@ export default function SharePosterModal({
   card,
   foilCraft,
   artVariant = 0,
+  preferPixelArt = false,
   runtimeMode = 'mcp-app',
   onExportPosterPng,
   onClose,
@@ -921,6 +1086,9 @@ export default function SharePosterModal({
   onNotify,
 }: SharePosterModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [localVariant, setLocalVariant] = useState<number>(artVariant);
+  const [localFoil, setLocalFoil] = useState<FoilCraftCode | undefined>(foilCraft);
+  const [usePixelArt, setUsePixelArt] = useState<boolean>(preferPixelArt || !card.avatar_data_url);
   const [modules, setModules] = useState<ShareModules>({
     showHuluStats: true,
     showRadar: true,
@@ -977,18 +1145,18 @@ export default function SharePosterModal({
       setRenderError('');
       try {
         let avatarImg: HTMLImageElement | null = null;
-        if (card.avatar_data_url) {
+        if (card.avatar_data_url && !usePixelArt) {
           avatarImg = await loadCorsSafeImage(card.avatar_data_url);
         }
         if (cancelled) return;
 
-        let dims = paintPosterCanvas(canvas, card, modules, avatarImg, foilCraft, artVariant);
+        let dims = paintPosterCanvas(canvas, card, modules, avatarImg, localFoil, localVariant);
         let dataUrl = '';
         try {
           dataUrl = canvas.toDataURL('image/png');
         } catch {
           // If an external avatar URL tainted the canvas, seamlessly fall back to pixel sprite
-          dims = paintPosterCanvas(canvas, card, modules, null, foilCraft, artVariant);
+          dims = paintPosterCanvas(canvas, card, modules, null, localFoil, localVariant);
           dataUrl = canvas.toDataURL('image/png');
         }
         if (cancelled) return;
@@ -1010,7 +1178,7 @@ export default function SharePosterModal({
     return () => {
       cancelled = true;
     };
-  }, [card, modules, foilCraft, artVariant]);
+  }, [card, modules, localFoil, localVariant, usePixelArt]);
 
   const tryBrowserClipboardWrite = async (): Promise<boolean> => {
     if (!previewBlob) return false;
@@ -1275,6 +1443,50 @@ export default function SharePosterModal({
                   📜 完整安利长图
                 </button>
               </div>
+            </div>
+
+            <div className="p-3 bg-slate-900 border-2 border-slate-800 space-y-2">
+              <div className="text-[11px] font-mono text-purple-300 font-bold">ART & FOIL · 百变卡图与闪膜</div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPixelClick();
+                    setUsePixelArt(true);
+                    setLocalVariant((v) => v + 1);
+                  }}
+                  className="dex-key py-1.5 px-2 text-xs font-bold cursor-pointer"
+                  title="在 24 只量化神兽 × 10 大生态 × 12 套异色间切换卡图"
+                >
+                  🎲 换像素神兽
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPixelClick();
+                    const cur = localFoil || getDefaultFoilCraft(card);
+                    const idx = FOIL_CRAFTS.findIndex((f) => f.code === cur);
+                    const next = FOIL_CRAFTS[(idx + 1) % FOIL_CRAFTS.length].code;
+                    setLocalFoil(next);
+                  }}
+                  className="dex-key py-1.5 px-2 text-xs font-bold cursor-pointer"
+                  title="切换海报顶栏全息闪膜工艺标签"
+                >
+                  ✨ 换全息闪膜
+                </button>
+              </div>
+              {card.avatar_data_url && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPixelClick();
+                    setUsePixelArt((v) => !v);
+                  }}
+                  className="w-full py-1 px-2 text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 cursor-pointer"
+                >
+                  {usePixelArt ? '👤 切回真实论坛头像' : '👾 切到像素神兽卡图'}
+                </button>
+              )}
             </div>
 
             <div className="p-3 bg-slate-900 border-2 border-slate-800 space-y-2">

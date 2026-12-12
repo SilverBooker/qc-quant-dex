@@ -564,6 +564,182 @@ export const PIXEL_CREATURE_CATALOG: PixelSpriteEntry[] = [
       '................',
     ],
   },
+  {
+    id: 'hulu-spirit',
+    name: '金葫芦仙灵',
+    matrix: [
+      '......kkkk......',
+      '.....kddddk.....',
+      '....kkggggkk....',
+      '...kggwwwwggk...',
+      '...kggkggkggk...',
+      '....kggggggk....',
+      '...kkrrrrrrkk...',
+      '..kggkrrrrkggk..',
+      '.kgggwggggwgggk.',
+      '.kggkwggggwkggk.',
+      '.kgggggwwgggggk.',
+      '.kggggggggggggk.',
+      '..kggggggggggk..',
+      '...kkggggggkk...',
+      '.....kkkkkk.....',
+      '................',
+    ],
+  },
+  {
+    id: 'rocket-monkey',
+    name: '窜天猴',
+    matrix: [
+      '......krrk......',
+      '.....krrrrk.....',
+      '....krrwwrrk....',
+      '..kk.kwwwwk.kk..',
+      '.kggkkggggkkggk.',
+      '.kgwkggggggkwgk.',
+      '..kkggwggwggkk..',
+      '...kggkggkggk...',
+      '..krkggwwggkrk..',
+      '.krrkggggggkrrk.',
+      '.krk.krrrrk.krk.',
+      '..k..krwwrk..k..',
+      '....krrkkrrk....',
+      '...kggk..kggk...',
+      '..kggy....yggk..',
+      '................',
+    ],
+  },
+  {
+    id: 'night-coffee-cat',
+    name: '熬夜咖啡猫',
+    matrix: [
+      '..kk........kk..',
+      '.kppk......kppk.',
+      '.kpwk.kkkk.kwpk.',
+      '.kppkkppppkkppk.',
+      '..kppppppppppk..',
+      '..kpwkkppkkwpk..',
+      '..kpwckppkcwpk..',
+      '..kppppwwppppk..',
+      '..kpppkkkkpppk..',
+      '.kppkwwwwwwkppk.',
+      'kppk.kwccwk.kppk',
+      'kpk..kwccwk..kpk',
+      '.k...kwwwwk...k.',
+      '....kppkkppk....',
+      '...kppk..kppk...',
+      '...kkk....kkk...',
+    ],
+  },
+  {
+    id: 'cyber-alpaca',
+    name: '阿尔法羊驼',
+    matrix: [
+      '....kk....kk....',
+      '...kwwk..kwwk...',
+      '...kwwkkkkwwk...',
+      '..kwwwwwwwwwwk..',
+      '..kwkkkkkkkkwk..',
+      '..kwkcccccckwk..',
+      '..kwkkkkkkkkwk..',
+      '...kwwwrrwwwk...',
+      '....kwwwwwwk....',
+      '...kwwcwwcwwk...',
+      '..kwwwwwwwwwwk..',
+      '..kwwkwwwwkwwk..',
+      '..kwwkwwwwkwwk..',
+      '...kk.kwwk.kk...',
+      '.....kwkkwk.....',
+      '.....kk..kk.....',
+    ],
+  },
+  {
+    id: 'orca-emperor',
+    name: '杠杆虎鲸王',
+    matrix: [
+      '....kggkkggk....',
+      '....kggggggk....',
+      '....kkkkkkkk....',
+      '..kkddddddddkk..',
+      '.kddddddddddddk.',
+      '.kddwwddddddddk.',
+      'kddkwwdddddkdddk',
+      'kddddddddddkddk.',
+      'kddwwwwwwwwkdk..',
+      '.kkwwwwwwwwkk...',
+      '..kwwwwwwwwk....',
+      '...kkwwwwkk.....',
+      '.....kkkk.......',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  {
+    id: 'quant-gundam',
+    name: '量化高达',
+    matrix: [
+      '..kg........gk..',
+      '...kggk..kggk...',
+      '....kggkkggk....',
+      '...kwwwwwwwwk...',
+      '..kwwkcccckwwk..',
+      '..kwwkwwwwkwwk..',
+      '...kwwwrrwwwk...',
+      '..kbbkwwwwkbbk..',
+      '.kbbkbbggbbkbbk.',
+      'kbbk.kbbbbk.kbbk',
+      'ksk..kbrrbk..ksk',
+      '.k...kwwwwk...k.',
+      '....kwwkkwwk....',
+      '...kbbk..kbbk...',
+      '...krrk..krrk...',
+      '...kkk....kkk...',
+    ],
+  },
+  {
+    id: 'fortune-frog',
+    name: '暴富金蟾',
+    matrix: [
+      '................',
+      '..kkkk....kkkk..',
+      '.kggggk..kggggk.',
+      '.kgwwgk..kgwwgk.',
+      '.kgkwgkkkkwgkgk.',
+      'kggggggggggggggk',
+      'kggggkggggkggggk',
+      'kgggkggyyggkgggk',
+      'kgggkgyggygkgggk',
+      'kggggkgyygkggggk',
+      '.kggggkkkkggggk.',
+      '.kggkggggggkggk.',
+      'kggk.kggggk.kggk',
+      'kggk..kkkk..kggk',
+      '.kk..........kk.',
+      '................',
+    ],
+  },
+  {
+    id: 'matrix-phantom',
+    name: '算子方块幽灵',
+    matrix: [
+      '....kkkkkkkk....',
+      '..kkddddddddkk..',
+      '.kddggggggggddk.',
+      '.kdggddddddggdk.',
+      'kddgdggddggdgddk',
+      'kddgdccddccdgddk',
+      'kddgddddddddgddk',
+      'kddggdggggdggddk',
+      '.kddggggggggddk.',
+      '.kddddddddddddk.',
+      '..kddkddddkddk..',
+      '..kdk.kddk.kdk..',
+      '..kk..kggk..kk..',
+      '.....kdkkdk.....',
+      '....kk....kk....',
+      '................',
+    ],
+  },
 ];
 
 // Keep backwards-compatible map for SharePosterModal & element defaults
@@ -584,7 +760,11 @@ export type BiomeCode =
   | 'magma-forge'
   | 'sky-island'
   | 'oriental-peak'
-  | 'aurora-glacier';
+  | 'aurora-glacier'
+  | 'candle-dojo'
+  | 'server-vault'
+  | 'alchemy-lab'
+  | 'moon-base';
 
 export const BIOME_LABELS: Record<BiomeCode, string> = {
   'cyber-city': '赛博K线城',
@@ -593,6 +773,10 @@ export const BIOME_LABELS: Record<BiomeCode, string> = {
   'sky-island': '翡翠浮空岛',
   'oriental-peak': '红楼竹峰',
   'aurora-glacier': '极光冰原',
+  'candle-dojo': '红绿K线道场',
+  'server-vault': '实盘机房圣殿',
+  'alchemy-lab': '因子炼丹炉',
+  'moon-base': '月球发射基地',
 };
 
 const BIOME_LIST: BiomeCode[] = [
@@ -602,6 +786,10 @@ const BIOME_LIST: BiomeCode[] = [
   'sky-island',
   'oriental-peak',
   'aurora-glacier',
+  'candle-dojo',
+  'server-vault',
+  'alchemy-lab',
+  'moon-base',
 ];
 
 const SHINY_PALETTES: Record<string, string>[] = [
@@ -621,6 +809,14 @@ const SHINY_PALETTES: Record<string, string>[] = [
   { k: '#090d16', w: '#fff7ed', b: '#f97316', c: '#fdba74', p: '#fb923c', d: '#7c2d12', g: '#fef08a', r: '#ef4444', y: '#f59e0b', s: '#fed7aa' },
   // 7: Obsidian Matrix Lime
   { k: '#090d16', w: '#f7fee7', b: '#84cc16', c: '#bef264', p: '#22c55e', d: '#14532d', g: '#facc15', r: '#10b981', y: '#a3e635', s: '#d9f99d' },
+  // 8: Synthwave Neon Vapor
+  { k: '#090d16', w: '#ffffff', b: '#ec4899', c: '#22d3ee', p: '#f472b6', d: '#3b0764', g: '#fde047', r: '#f43f5e', y: '#38bdf8', s: '#e2e8f0' },
+  // 9: Royal Jade & Gold
+  { k: '#090d16', w: '#fefce8', b: '#059669', c: '#fde047', p: '#10b981', d: '#064e3b', g: '#f59e0b', r: '#dc2626', y: '#fef08a', s: '#d1fae5' },
+  // 10: Blood Moon Crimson
+  { k: '#090d16', w: '#f8fafc', b: '#991b1b', c: '#fca5a5', p: '#ef4444', d: '#1f2937', g: '#f59e0b', r: '#dc2626', y: '#fde047', s: '#94a3b8' },
+  // 11: Sakura Dream Pastel
+  { k: '#090d16', w: '#ffffff', b: '#f472b6', c: '#7dd3fc', p: '#fbcfe8', d: '#831843', g: '#fef08a', r: '#fb7185', y: '#fda4af', s: '#f1f5f9' },
 ];
 
 export function getSpritePalette(elem: string, c1: string, c2: string): Record<string, string> {
@@ -657,17 +853,60 @@ export interface PixelArtSpec {
 }
 
 const ELEMENT_PREFERRED_SPRITES: Record<string, number[]> = {
-  工程系: [0, 8, 13, 15],
-  多因子系: [1, 10, 11, 14],
-  空头系: [2, 11, 9, 8],
-  择时系: [3, 12, 14, 15],
-  轮动系: [4, 13, 12, 1],
-  实盘系: [5, 9, 8, 15],
-  布道系: [6, 13, 10, 14],
-  AI原生系: [7, 15, 0, 11],
+  工程系: [0, 21, 13, 18, 15],
+  多因子系: [1, 10, 19, 14, 16],
+  空头系: [2, 17, 11, 9, 20],
+  择时系: [3, 12, 14, 16, 15],
+  轮动系: [4, 22, 13, 12, 1],
+  实盘系: [5, 20, 18, 9, 22],
+  布道系: [6, 16, 19, 10, 14],
+  AI原生系: [7, 23, 21, 15, 18],
 };
 
-/** Deterministic born-fixed 16-bit Quant-Pokémon Creature + Biome + Palette resolver */
+export interface FlavorStamp {
+  icon: string;
+  label: string;
+  bg: string;
+  border: string;
+  color: string;
+}
+
+/** Derive 1-3 grounded, funny personality badges from factual stats, bio-clock & domain */
+export function deriveFlavorStamps(card: GodProfile, isShiny = false): FlavorStamp[] {
+  const out: FlavorStamp[] = [];
+  const chrono = card.chrono_label || '';
+  const stats = card.sample_stats || { total_votes: 0, essence_count: 0, sample_threads: 0 };
+  const dom = card.market_domain || '';
+
+  if (chrono.includes('深夜')) {
+    out.push({ icon: '🌙', label: '深夜修仙党', bg: '#1e1b4b', border: '#818cf8', color: '#c7d2fe' });
+  } else if (chrono.includes('早盘')) {
+    out.push({ icon: '🌅', label: '早盘闹钟王', bg: '#451a03', border: '#fbbf24', color: '#fde68a' });
+  }
+  if ((stats.essence_count || 0) >= 5) {
+    out.push({ icon: '💎', label: '精华收割机', bg: '#3b0764', border: '#e879f9', color: '#f5d0fe' });
+  } else if ((stats.total_votes || 0) >= 1000) {
+    out.push({ icon: '🔥', label: '千籽人气王', bg: '#4c0519', border: '#fb7185', color: '#fecdd3' });
+  }
+  if (dom.includes('三修') || dom.includes('双修')) {
+    out.push({ icon: '⚔️', label: dom.includes('三修') ? '三栖六边形' : '跨界双修派', bg: '#172554', border: '#38bdf8', color: '#bae6fd' });
+  }
+  if (card.primary_type === 'AI原生系' || card.secondary_type === 'AI原生系') {
+    out.push({ icon: '🤖', label: 'AI原生先驱', bg: '#083344', border: '#22d3ee', color: '#a5f3fc' });
+  }
+  if ((stats.sample_threads || 0) >= 15) {
+    out.push({ icon: '🧪', label: '高产实验室', bg: '#052e16', border: '#4ade80', color: '#bbf7d0' });
+  }
+  if (isShiny) {
+    out.push({ icon: '✦', label: '天生异色闪', bg: '#422006', border: '#facc15', color: '#fef08a' });
+  }
+  if (out.length === 0 && card.tier === 'N') {
+    out.push({ icon: '🌱', label: '同路潜力股', bg: '#052e16', border: '#34d399', color: '#a7f3d0' });
+  }
+  return out.slice(0, 3);
+}
+
+/** Deterministic born-fixed 16-bit Quant-Pokémon Creature (24) + Biome (10) + Palette (12) resolver */
 export function resolvePixelArtSpec(
   card: GodProfile,
   c1: string,
@@ -681,24 +920,30 @@ export function resolvePixelArtSpec(
   }
   const seed = (h + variantOffset * 7919) % 10007;
 
-  // Born-fixed draw across all 16 creatures (60% element-tuned pool, 40% rare wild creature from full 16-catalog)
-  const prefPool = ELEMENT_PREFERRED_SPRITES[card.primary_type] || [0, 1, 2, 3];
+  // When cycling variantOffset > 0, walk cleanly across all 24 creatures & 10 biomes so every click feels fresh!
+  const prefPool = ELEMENT_PREFERRED_SPRITES[card.primary_type] || [0, 1, 2, 3, 16];
   const creature =
-    seed % 5 < 3
-      ? PIXEL_CREATURE_CATALOG[prefPool[seed % prefPool.length]]
-      : PIXEL_CREATURE_CATALOG[(seed >> 1) % PIXEL_CREATURE_CATALOG.length];
+    variantOffset > 0
+      ? PIXEL_CREATURE_CATALOG[(h + variantOffset * 5) % PIXEL_CREATURE_CATALOG.length]
+      : seed % 5 < 3
+        ? PIXEL_CREATURE_CATALOG[prefPool[seed % prefPool.length]]
+        : PIXEL_CREATURE_CATALOG[(seed >> 1) % PIXEL_CREATURE_CATALOG.length];
 
-  // Biome forged permanently from market_domain + author seed across all 6 biomes
+  // Biome forged permanently from market_domain + author seed across all 10 biomes
   let biomeIdx = (seed >> 2) % BIOME_LIST.length;
-  if (card.market_domain === 'A股') biomeIdx = [4, 3, 5][seed % 3];
-  else if (card.market_domain === '科学家') biomeIdx = [1, 5, 0][seed % 3];
-  else if (card.market_domain === 'B圈') biomeIdx = [0, 2, 1][seed % 3];
+  if (variantOffset === 0) {
+    if (card.market_domain === 'A股') biomeIdx = [4, 6, 3, 8][seed % 4];
+    else if (card.market_domain === '科学家') biomeIdx = [1, 7, 8, 5][seed % 4];
+    else if (card.market_domain === 'B圈') biomeIdx = [0, 9, 2, 7][seed % 4];
+  } else {
+    biomeIdx = (h + variantOffset * 3) % BIOME_LIST.length;
+  }
   const biome = BIOME_LIST[biomeIdx];
 
-  // ~25% rare born-fixed ★异色 Shiny palette!
-  const isShiny = seed % 4 === 0;
+  // ~28% rare born-fixed ★异色 Shiny palette (and guaranteed shiny showcase on every 3rd variant click!)
+  const isShiny = variantOffset > 0 ? variantOffset % 3 === 1 : seed % 7 < 2;
   const palette = isShiny
-    ? SHINY_PALETTES[(seed >> 1) % SHINY_PALETTES.length]
+    ? SHINY_PALETTES[(seed + variantOffset * 3) % SHINY_PALETTES.length]
     : getSpritePalette(card.primary_type, c1, c2);
 
   return {
@@ -707,7 +952,7 @@ export function resolvePixelArtSpec(
     biome,
     biomeLabel: BIOME_LABELS[biome],
     palette,
-    propKind: (seed >> 3) % 5,
+    propKind: (seed + variantOffset * 3) % 8,
     isShiny,
   };
 }
@@ -750,6 +995,10 @@ export default function PixelCreatureArt({
     'sky-island': 'linear-gradient(180deg, #0c2748 0%, #0e5a6d 50%, #14532d 86%, #071f14 100%)',
     'oriental-peak': 'linear-gradient(180deg, #1b0a1a 0%, #5c162e 48%, #9a3412 82%, #18080e 100%)',
     'aurora-glacier': 'linear-gradient(180deg, #051126 0%, #0a3346 48%, #164e63 82%, #071321 100%)',
+    'candle-dojo': 'linear-gradient(180deg, #170815 0%, #3b0d24 46%, #143628 84%, #091310 100%)',
+    'server-vault': 'linear-gradient(180deg, #040914 0%, #0b1b33 50%, #0f2942 84%, #040812 100%)',
+    'alchemy-lab': 'linear-gradient(180deg, #120624 0%, #2e1065 50%, #064e3b 86%, #070d14 100%)',
+    'moon-base': 'linear-gradient(180deg, #02040d 0%, #0a1026 52%, #1e293b 86%, #0f172a 100%)',
   };
 
   return (
@@ -904,6 +1153,103 @@ export default function PixelCreatureArt({
           </g>
         )}
 
+        {/* ==================== BIOME 7: RED-GREEN K-LINE DOJO ==================== */}
+        {spec.biome === 'candle-dojo' && (
+          <g>
+            {/* Pixel Torii Gate Silhouette on Left */}
+            <rect x="8" y="34" width="38" height="4" fill="#ef4444" />
+            <rect x="12" y="42" width="30" height="3" fill="#dc2626" />
+            <rect x="14" y="38" width="4" height="60" fill="#b91c1c" />
+            <rect x="36" y="38" width="4" height="60" fill="#b91c1c" />
+            {/* Giant Bullish/Bearish K-Line Pillars */}
+            {[
+              { x: 102, h: 24, up: true },
+              { x: 114, h: 36, up: false },
+              { x: 126, h: 48, up: true },
+              { x: 138, h: 58, up: true },
+            ].map((bar, i) => (
+              <g key={i} opacity="0.78">
+                <rect x={bar.x + 3} y={92 - bar.h} width="2" height={bar.h + 6} fill={bar.up ? '#4ade80' : '#f43f5e'} />
+                <rect x={bar.x} y={96 - bar.h} width="8" height={bar.h - 4} fill={bar.up ? '#22c55e' : '#ef4444'} />
+              </g>
+            ))}
+            {/* Dojo Tatami Floor + Petals */}
+            <rect x="0" y="98" width="160" height="34" fill="#0d1a14" />
+            <rect x="0" y="98" width="160" height="3" fill="#4ade80" opacity="0.8" />
+            <rect x="24" y="24" width="4" height="3" fill="#fda4af" />
+            <rect x="118" y="26" width="4" height="3" fill="#86efac" />
+          </g>
+        )}
+
+        {/* ==================== BIOME 8: LIVE SERVER VAULT ==================== */}
+        {spec.biome === 'server-vault' && (
+          <g>
+            {/* Left & Right Quant Trading Server Racks */}
+            {[8, 28, 114, 134].map((rx, i) => (
+              <g key={i}>
+                <rect x={rx} y="24" width="16" height="74" fill="#0c192c" />
+                <rect x={rx} y="24" width="16" height="2" fill="#38bdf8" opacity="0.65" />
+                {[30, 40, 50, 60, 70, 80].map((ry, j) => (
+                  <g key={j}>
+                    <rect x={rx + 2} y={ry} width="12" height="5" fill="#060d19" />
+                    <rect x={rx + 3} y={ry + 1} width="3" height="3" fill={(i + j) % 3 === 0 ? '#4ade80' : (i + j) % 3 === 1 ? '#38bdf8' : '#facc15'} />
+                    <rect x={rx + 8} y={ry + 2} width="4" height="1" fill="#64748b" />
+                  </g>
+                ))}
+              </g>
+            ))}
+            {/* Fiber-Optic Floor Grid */}
+            <rect x="0" y="98" width="160" height="34" fill="#050b18" />
+            <rect x="0" y="98" width="160" height="2" fill="#22d3ee" opacity="0.85" />
+            <rect x="0" y="108" width="160" height="1" fill="#38bdf8" opacity="0.35" />
+            <rect x="0" y="118" width="160" height="1" fill="#38bdf8" opacity="0.22" />
+          </g>
+        )}
+
+        {/* ==================== BIOME 9: FACTOR ALCHEMY LAB ==================== */}
+        {spec.biome === 'alchemy-lab' && (
+          <g>
+            {/* Glowing Alchemy Rune Circles */}
+            <rect x="14" y="24" width="22" height="22" fill="none" stroke="#c084fc" strokeWidth="2" opacity="0.55" />
+            <rect x="18" y="28" width="14" height="14" fill="#a855f7" opacity="0.28" />
+            <rect x="124" y="22" width="20" height="20" fill="none" stroke="#34d399" strokeWidth="2" opacity="0.55" />
+            {/* Bubbling Potion Vials */}
+            <rect x="14" y="76" width="14" height="22" fill="#1e1b4b" />
+            <rect x="16" y="84" width="10" height="12" fill="#4ade80" opacity="0.85" />
+            <rect x="132" y="72" width="14" height="26" fill="#1e1b4b" />
+            <rect x="134" y="80" width="10" height="16" fill="#e879f9" opacity="0.85" />
+            {/* Rising Bubbles */}
+            <rect x="19" y="64" width="4" height="4" fill="#86efac" opacity="0.8" />
+            <rect x="138" y="58" width="4" height="4" fill="#f5d0fe" opacity="0.8" />
+            {/* Stone Lab Table Floor */}
+            <rect x="0" y="98" width="160" height="34" fill="#120b24" />
+            <rect x="0" y="98" width="160" height="3" fill="#c084fc" opacity="0.8" />
+          </g>
+        )}
+
+        {/* ==================== BIOME 10: TO-THE-MOON BASE ==================== */}
+        {spec.biome === 'moon-base' && (
+          <g>
+            {/* Pixel Blue-Green Earth in Deep Space */}
+            <rect x="16" y="14" width="22" height="22" fill="#0284c7" />
+            <rect x="20" y="18" width="8" height="6" fill="#4ade80" />
+            <rect x="26" y="24" width="8" height="8" fill="#22c55e" />
+            <rect x="18" y="16" width="6" height="3" fill="#e0f2fe" opacity="0.8" />
+            {/* Mini Pixel Rocket on Right Launchpad */}
+            <rect x="132" y="56" width="6" height="4" fill="#ef4444" />
+            <rect x="130" y="60" width="10" height="22" fill="#f8fafc" />
+            <rect x="133" y="66" width="4" height="4" fill="#38bdf8" />
+            <rect x="126" y="76" width="4" height="8" fill="#ef4444" />
+            <rect x="140" y="76" width="4" height="8" fill="#ef4444" />
+            <rect x="132" y="84" width="6" height="6" fill="#facc15" />
+            {/* Lunar Crater Floor */}
+            <rect x="0" y="96" width="160" height="36" fill="#334155" />
+            <rect x="0" y="96" width="160" height="3" fill="#cbd5e1" />
+            <rect x="18" y="106" width="22" height="6" fill="#1e293b" />
+            <rect x="112" y="110" width="28" height="7" fill="#1e293b" />
+          </g>
+        )}
+
         {/* Pedestal Shadow under Creature */}
         <rect x="46" y="100" width="68" height="8" fill="#000000" opacity="0.55" />
         <rect x="52" y="102" width="56" height="4" fill={c1} opacity="0.35" />
@@ -955,6 +1301,44 @@ export default function PixelCreatureArt({
             <rect x="138" y="56" width="3" height="3" />
             <rect x="141" y="59" width="3" height="3" />
             <rect x="138" y="62" width="3" height="3" />
+          </g>
+        )}
+        {spec.propKind === 5 && (
+          /* Floating QuantClass Hulu Seed & Mini Gold Hulu Charm */
+          <g opacity="0.94">
+            <rect x="18" y="54" width="8" height="10" fill="#22c55e" />
+            <rect x="20" y="51" width="4" height="3" fill="#86efac" />
+            <rect x="20" y="56" width="3" height="3" fill="#bbf7d0" />
+            <rect x="130" y="48" width="8" height="6" fill="#f59e0b" />
+            <rect x="128" y="54" width="12" height="2" fill="#ef4444" />
+            <rect x="128" y="56" width="12" height="8" fill="#fbbf24" />
+          </g>
+        )}
+        {spec.propKind === 6 && (
+          /* Pixel Bullish Equity Curve Staircase */
+          <g opacity="0.92">
+            <rect x="14" y="68" width="4" height="4" fill="#4ade80" />
+            <rect x="18" y="64" width="4" height="4" fill="#4ade80" />
+            <rect x="22" y="66" width="4" height="4" fill="#22c55e" />
+            <rect x="26" y="58" width="4" height="4" fill="#86efac" />
+            <rect x="128" y="62" width="4" height="4" fill="#fbbf24" />
+            <rect x="132" y="56" width="4" height="4" fill="#fef08a" />
+            <rect x="136" y="50" width="6" height="4" fill="#facc15" />
+          </g>
+        )}
+        {spec.propKind === 7 && (
+          /* Holographic Quant Target Reticles */
+          <g opacity="0.88">
+            <rect x="16" y="48" width="12" height="2" fill="#22d3ee" />
+            <rect x="16" y="58" width="12" height="2" fill="#22d3ee" />
+            <rect x="16" y="50" width="2" height="8" fill="#22d3ee" />
+            <rect x="26" y="50" width="2" height="8" fill="#22d3ee" />
+            <rect x="21" y="53" width="2" height="2" fill="#fde047" />
+            <rect x="130" y="56" width="12" height="2" fill="#e879f9" />
+            <rect x="130" y="66" width="12" height="2" fill="#e879f9" />
+            <rect x="130" y="58" width="2" height="8" fill="#e879f9" />
+            <rect x="140" y="58" width="2" height="8" fill="#e879f9" />
+            <rect x="135" y="61" width="2" height="2" fill="#ffffff" />
           </g>
         )}
 

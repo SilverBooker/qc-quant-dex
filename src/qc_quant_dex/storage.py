@@ -25,10 +25,13 @@ from .config import (
 from .presets import get_preset_profiles
 from .profiler import (
     AUTO_GUIDE_TEMPLATE_VER,
-    VETERAN_EPITHET_MAP,
+    LEGACY_AUTO_EPITHETS,
+    build_auto_ability_name,
     build_auto_epithet,
     build_auto_one_liner,
+    build_auto_quirk_name,
     build_auto_social_guide,
+    extract_focus_topics,
     infer_market_domain,
     normalize_social_guide,
     resolve_auto_persona_archetype,
@@ -513,16 +516,36 @@ class QuantDexStorage:
                     upgraded_sg["sovereign_spotlight"] = spot
                 data["social_guide"] = upgraded_sg
                 data["signature_moves"] = moves_list
+                uid_str = str(data.get("author_id") or row["author_id"])
+                uname_str = str(data.get("username") or row["username"])
+                p_elem = str(data.get("primary_type") or row["primary_type"])
+                chrono_str = str(data.get("chrono_label") or "")
+                real_m = [m for m in moves_list if isinstance(m, dict) and not m.get("is_sovereign_move")]
+                focus_topics = extract_focus_topics(real_m)
+                cur_ep = str(data.get("title_epithet") or "").strip()
+                if not cur_ep or cur_ep in LEGACY_AUTO_EPITHETS:
+                    data["title_epithet"] = build_auto_epithet(
+                        p_elem,
+                        arch,
+                        market_domain=dom,
+                        focus_topics=focus_topics,
+                        chrono_label=chrono_str,
+                        author_id=uid_str,
+                        username=uname_str,
+                    )
+                cur_ab = str(data.get("ability_name") or "").strip()
+                if not cur_ab or cur_ab.endswith(("专精", "探索")):
+                    data["ability_name"] = build_auto_ability_name(p_elem, arch, author_id=uid_str, username=uname_str)
+                cur_qk = str(data.get("quirk_name") or "").strip()
+                if not cur_qk or cur_qk == "出没节律":
+                    data["quirk_name"] = build_auto_quirk_name(chrono_str, author_id=uid_str, username=uname_str)
                 if arch == "peer":
-                    if str(data.get("title_epithet") or "") in VETERAN_EPITHET_MAP.values():
-                        data["title_epithet"] = build_auto_epithet(str(data.get("primary_type") or ""), "peer")
-                    real_m = [m for m in moves_list if isinstance(m, dict) and not m.get("is_sovereign_move")]
                     top_t = str((real_m[0].get("thread_title") or real_m[0].get("move_name")) if real_m else "实战实验")
                     if "实战派，代表作" in str(data.get("one_liner") or ""):
                         data["one_liner"] = build_auto_one_liner(
                             habitat_boards=list(data.get("habitat_boards") or []),
                             market_domain=dom,
-                            primary_type=str(data.get("primary_type") or ""),
+                            primary_type=p_elem,
                             top_title=top_t,
                             archetype="peer",
                             homework_skipped=hw_skip,

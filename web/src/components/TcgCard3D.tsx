@@ -400,6 +400,7 @@ export interface TcgCard3DProps {
   autoOrbit?: boolean;
   foilCraft?: FoilCraftCode;
   artVariant?: number;
+  preferPixelArt?: boolean;
 }
 
 export default function TcgCard3D({
@@ -416,6 +417,7 @@ export default function TcgCard3D({
   autoOrbit = false,
   foilCraft,
   artVariant = 0,
+  preferPixelArt = false,
 }: TcgCard3DProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -714,7 +716,7 @@ export default function TcgCard3D({
                 boxShadow: `inset 0 0 24px rgba(0,0,0,0.65), 0 0 14px ${elem1.main}36`,
               }}
             >
-              {card.avatar_data_url ? (
+              {card.avatar_data_url && !preferPixelArt ? (
                 <img
                   src={card.avatar_data_url}
                   alt={card.username}

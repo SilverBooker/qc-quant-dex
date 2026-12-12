@@ -311,7 +311,7 @@ def infer_market_domain(threads: list[dict[str, Any]]) -> tuple[str, list[str]]:
     return (label, ordered_tags or [primary])
 
 
-AUTO_GUIDE_TEMPLATE_VER = 2
+AUTO_GUIDE_TEMPLATE_VER = 3
 
 PEER_EPITHET_MAP: dict[str, str] = {
     "工程系": "代码折腾派",
@@ -334,6 +334,197 @@ VETERAN_EPITHET_MAP: dict[str, str] = {
     "实盘系": "实盘铁血焊工",
     "布道系": "社区布道导师",
 }
+
+LEGACY_AUTO_EPITHETS: frozenset[str] = frozenset(
+    list(PEER_EPITHET_MAP.values()) + list(VETERAN_EPITHET_MAP.values()) + ["策略共研伙伴", "实战派研究员"]
+)
+
+# 100+ 量化社区真实梗味称号池：按「研究主题 × 段位（peer/rising/legend）× 流派 × 生物钟」千人千面派生
+TOPIC_EPITHET_POOLS: dict[str, dict[str, tuple[str, ...]]] = {
+    "小市值": {
+        "peer": ("小市值炼丹学徒", "微盘回测打卡王", "小盘股淘金新人"),
+        "rising": ("微盘淘金炼丹师", "小市值扫雷专家", "微盘轮动掘金手"),
+        "legend": ("微盘淘金大掌柜", "小市值回测狂魔", "壳资源防坑教头"),
+    },
+    "基本面": {
+        "peer": ("财报因子研习生", "基本面扫雷学徒", "估值指标观察员"),
+        "rising": ("财报透视挖掘机", "基本面排雷教头", "估值因子精算师"),
+        "legend": ("财务引擎架构师", "财报排雷大宗师", "基本面掘金领航员"),
+    },
+    "量价/成交额": {
+        "peer": ("量价规律探索者", "成交额缩波学徒", "波动率实验新人"),
+        "rising": ("量价异动雷达官", "缩波因子炼金师", "波动率驯服专家"),
+        "legend": ("量价截面雕刻家", "缩波因子大匠人", "流动性微观大师"),
+    },
+    "动量/反转因子": {
+        "peer": ("因子挖矿见习生", "动量回测实操派", "截面因子观察员"),
+        "rising": ("动量反转捕手", "截面因子锻造师", "阿尔法挖矿老手"),
+        "legend": ("元因子炼丹宗师", "截面动量雕刻家", "防过拟合裁判长"),
+    },
+    "择时与过滤": {
+        "peer": ("择时信号观察员", "止损纪律练习生", "大盘温度记录员"),
+        "rising": ("牛熊逃顶雷达兵", "风控回撤守门员", "黑天鹅避险船长"),
+        "legend": ("牛熊潮汐占星师", "铁血仓管大舵手", "回撤急救总指挥"),
+    },
+    "多空/中性选币": {
+        "peer": ("中性对冲炼丹学徒", "空头防爆观察员", "资费套利见习生"),
+        "rising": ("负资费狙击手", "防轧空特种兵", "古法中性操盘手"),
+        "legend": ("永续空军大统领", "山寨币收割裁判", "多空错配魔术师"),
+    },
+    "ETF/轮动": {
+        "peer": ("ETF轮动实验员", "风火轮见习舵手", "风格切换观察员"),
+        "rising": ("风火轮动冲浪手", "ETF切仓魔术师", "跨资产风格捕手"),
+        "legend": ("风火轮动总教头", "全天候轮动指挥官", "跨周期切仓大师"),
+    },
+    "日内/高频微结构": {
+        "peer": ("微结构好奇宝宝", "链上数据探索者", "盘口规律记录员"),
+        "rising": ("盘口纳秒捕手", "链上微结构猎人", "订单簿透视眼"),
+        "legend": ("纳秒战争操盘手", "链上聪明钱猎王", "微结构阿尔法极客"),
+    },
+    "工程/回测框架": {
+        "peer": ("代码魔改折腾怪", "回测脚本修补匠", "框架折腾见习生"),
+        "rising": ("Polars涡轮改装匠", "非侵入外挂能手", "看板视觉炼金师"),
+        "legend": ("非侵入外挂宗师", "回测框架改装厂长", "极速引擎锻造大师"),
+    },
+    "AI/MCP 投研": {
+        "peer": ("AI量化整活新人", "提示词调教见习生", "Agent摸鱼试验员"),
+        "rising": ("MCP赛博驯兽师", "Prompt魔改炼丹士", "AI投研流水线匠人"),
+        "legend": ("AI一人公司厂长", "赛博投研总架构师", "MCP生态造物主"),
+    },
+}
+
+MULTIDOMAIN_EPITHET_POOLS: dict[str, dict[str, tuple[str, ...]]] = {
+    "AB科三修": {
+        "rising": ("三栖量化探索者", "股币科三修极客"),
+        "legend": ("AB科三修全能宗师", "跨界量化六边形战士", "三栖阿尔法收割机"),
+    },
+    "AB双修": {
+        "rising": ("股币双栖实战手", "AB双修策略匠"),
+        "legend": ("AB跨界双修剑客", "股币双栖套利客", "双市场穿梭猎手"),
+    },
+    "B科双修": {
+        "rising": ("币圈赛博研究员", "B科双修极客派"),
+        "legend": ("B科双修赛博极客", "链上AI量化先驱", "币圈科研硬核宗师"),
+    },
+    "A科双修": {
+        "rising": ("大A赛博研究员", "A科双修极客派"),
+        "legend": ("A科双修算法学者", "大A赛博炼丹宗师", "股市极客领航员"),
+    },
+}
+
+CHRONO_EPITHET_POOLS: dict[str, dict[str, tuple[str, ...]]] = {
+    "深夜修仙": {
+        "peer": ("半夜跑回测夜猫子", "凌晨调参修仙党"),
+        "rising": ("凌晨三点回测仙人", "不眠K线守夜人"),
+        "legend": ("午夜K线炼丹仙人", "凌晨三点爆肝传说"),
+    },
+    "早盘活跃": {
+        "peer": ("早盘竞价打卡党", "晨间回测早起鸟"),
+        "rising": ("集合竞价狙击手", "早盘竞价闹钟王"),
+        "legend": ("开盘钟声领跑者", "早盘风向总指挥"),
+    },
+}
+
+ELEMENT_EPITHET_POOLS: dict[str, dict[str, tuple[str, ...]]] = {
+    "工程系": {
+        "peer": ("代码折腾派", "脚本改装学徒", "回测提速尝鲜派", "外挂折腾新人"),
+        "rising": ("框架外挂匠人", "看板可视化能手", "自动化脚本工匠", "回测加速工程师"),
+        "legend": ("开源外挂炼金术士", "极速框架改装厂长", "工具链神匠", "非侵入改造大师"),
+    },
+    "AI原生系": {
+        "peer": ("AI量化尝鲜派", "提示词炼丹新人", "Agent摸鱼学徒", "MCP整活选手"),
+        "rising": ("AI量化先锋", "赛博投研驯兽师", "Agent流水线匠人", "MCP实战玩家"),
+        "legend": ("赛博投研造物主", "AI一人公司带头人", "智能体架构宗师", "MCP生态领航员"),
+    },
+    "空头系": {
+        "peer": ("空头研究见习生", "防轧空观察员", "熊市防御实验员", "空军预备队员"),
+        "rising": ("暗影空头猎手", "脉冲诱多狙击手", "负资费防线尖兵", "空军战术教官"),
+        "legend": ("永续空军大统领", "防轧空绝对领域", "熊市印钞魔术师", "暗夜做空宗师"),
+    },
+    "多因子系": {
+        "peer": ("因子探索者", "截面回测学徒", "算子挖矿见习生", "调参防坑观察员"),
+        "rising": ("因子炼金师", "截面分箱挖掘机", "IC衰减巡检官", "量价算子工匠"),
+        "legend": ("元因子大炼金师", "千因子阵列架构师", "阿尔法圣杯猎手", "多因子宗师"),
+    },
+    "择时系": {
+        "peer": ("择时观察员", "大盘温度记录员", "仓管纪律练习生", "均线信号学徒"),
+        "rising": ("周期风控舵手", "牛熊雷达哨兵", "回撤护盾工匠", "动态仓管专家"),
+        "legend": ("逃顶抄底占星师", "铁血风控总舵手", "牛熊潮汐掌控者", "周期律动宗师"),
+    },
+    "轮动系": {
+        "peer": ("轮动实验员", "风格切换观察员", "组合拼装学徒", "ETF轮动见习生"),
+        "rising": ("多维轮动捕手", "风格切仓魔术师", "风火轮冲浪手", "策略组合调酒师"),
+        "legend": ("风火轮动总教头", "多资产太极宗师", "全天候轮动舵主", "风格切换大魔导"),
+    },
+    "实盘系": {
+        "peer": ("实盘打磨派", "滑点踩坑记录员", "挂单细节观察员", "实盘纪律打卡王"),
+        "rising": ("实盘铁血焊工", "滑点摩擦精算师", "子账户运维老将", "资费套利船长"),
+        "legend": ("实盘焊死不手贱", "零情绪执行铁人", "实盘风控大总管", "实盘运维定海神针"),
+    },
+    "布道系": {
+        "peer": ("笔记整理派", "复盘记录打卡王", "避坑清单整理员", "量化学习课代表"),
+        "rising": ("社区布道导师", "万字拆骨复盘官", "小白防坑指路人", "硬核教程撰稿人"),
+        "legend": ("万字长文布道宗师", "论坛新手村大村长", "防过拟合传道士", "量化心法大掌门"),
+    },
+}
+
+ELEMENT_ABILITY_POOLS: dict[str, dict[str, tuple[str, ...]]] = {
+    "工程系": {
+        "peer": ("脚本魔改手", "代码折腾流", "工具组装术"),
+        "rising": ("非侵入魔改", "极速回测引擎", "看板炼金术"),
+        "legend": ("非侵入外挂炉", "Polars光速核心", "一键造轮子"),
+    },
+    "AI原生系": {
+        "peer": ("AI摸鱼实验", "Prompt试炼", "Agent初体验"),
+        "rising": ("AI投研流水线", "提示词炼丹术", "MCP效率外挂"),
+        "legend": ("规格驱动AI工厂", "多Agent圆桌阵", "赛博一人公司"),
+    },
+    "空头系": {
+        "peer": ("空头防爆观察", "负资费记录", "做空样本检验"),
+        "rising": ("防轧空力场", "脉冲诱多狙击", "负资费雷达"),
+        "legend": ("绝对防轧空盾", "熊市印钞引擎", "多空错配领域"),
+    },
+    "多因子系": {
+        "peer": ("因子挖矿笔记", "分箱对照实验", "过拟合避坑"),
+        "rising": ("截面分箱透视", "元因子组合术", "IC衰减雷达"),
+        "legend": ("元因子炼丹炉", "千因子正交矩阵", "防过拟合结界"),
+    },
+    "择时系": {
+        "peer": ("周期温度记录", "均线风控试炼", "仓位纪律练习"),
+        "rising": ("逃顶避雷针", "回撤安全气囊", "仓位动态护盾"),
+        "legend": ("牛熊潮汐感应", "黑天鹅护体阵", "铁血仓管天平"),
+    },
+    "轮动系": {
+        "peer": ("风格轮动打卡", "ETF切仓练习", "组合相关性测试"),
+        "rising": ("风火轮切仓术", "风格顺风车", "多资产轮盘"),
+        "legend": ("全天候太极阵", "风火轮无双流", "跨市场共振引擎"),
+    },
+    "实盘系": {
+        "peer": ("实盘踩坑手账", "摩擦成本核算", "纪律打卡守则"),
+        "rising": ("滑点防漏装甲", "资费套利雷达", "多子账户监护"),
+        "legend": ("实盘焊死不手贱", "零情绪铁血执行", "全天候实盘堡垒"),
+    },
+    "布道系": {
+        "peer": ("复盘手账整理", "避坑经验汇总", "同路共研笔记"),
+        "rising": ("拆骨复盘心法", "小白避坑指南", "硬核教程精讲"),
+        "legend": ("万字长文传道", "破除定式讲堂", "量化哲学灯塔"),
+    },
+}
+
+CHRONO_QUIRK_POOLS: dict[str, tuple[str, ...]] = {
+    "深夜修仙": ("凌晨K线守夜人", "午夜爆肝修仙党", "熬夜跑回测冠军"),
+    "早盘活跃": ("集合竞价闹钟", "早盘开市领跑员", "清晨咖啡调参党"),
+    "午后主力": ("午盘摸鱼调参党", "下午茶回测达人", "午后灵感爆发期"),
+    "晚间高产": ("盘后复盘永动机", "晚间黄金档写手", "下班量化炼丹师"),
+}
+
+
+def _stable_author_hash(author_id: str = "", username: str = "", salt: str = "") -> int:
+    raw = f"{author_id}:{username}:{salt}"
+    h = 2166136261
+    for ch in raw:
+        h = ((h ^ ord(ch)) * 16777619) & 0xFFFFFFFF
+    return h
 
 _TOPIC_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("小市值", re.compile(r"小市值|微盘|市值", re.I)),
@@ -403,10 +594,66 @@ def resolve_auto_persona_archetype(
     return "rising"
 
 
-def build_auto_epithet(primary_type: str, archetype: str) -> str:
-    if archetype == "peer":
+def build_auto_epithet(
+    primary_type: str,
+    archetype: str,
+    *,
+    market_domain: str = "",
+    focus_topics: list[str] | None = None,
+    chrono_label: str = "",
+    author_id: str = "",
+    username: str = "",
+) -> str:
+    """Generate a rich, quant-forum-native, collision-resistant epithet grounded in real signals."""
+    arch = archetype if archetype in ("peer", "rising", "legend") else "rising"
+    seed = _stable_author_hash(author_id, username, f"{primary_type}:{market_domain}:{arch}")
+
+    # 1. Rare bio-clock flavor easter egg (~20% of late-night / early-bird authors)
+    for ck, cpools in CHRONO_EPITHET_POOLS.items():
+        if ck in (chrono_label or "") and (seed % 5 == 0):
+            pool = cpools.get(arch) or cpools.get("rising") or ()
+            if pool:
+                return pool[(seed >> 3) % len(pool)]
+
+    # 2. Multi-domain cross-training title for dual/tri-path rising & legend authors (~45% chance)
+    if arch in ("rising", "legend") and market_domain in MULTIDOMAIN_EPITHET_POOLS and (seed % 7 < 3):
+        mpool = MULTIDOMAIN_EPITHET_POOLS[market_domain].get(arch) or ()
+        if mpool:
+            return mpool[(seed >> 2) % len(mpool)]
+
+    # 3. Topic-specialized witty quant title (highest relevance when real research topics exist!)
+    topics = [t for t in (focus_topics or []) if t in TOPIC_EPITHET_POOLS]
+    if topics:
+        chosen_topic = topics[seed % len(topics)]
+        tpool = TOPIC_EPITHET_POOLS[chosen_topic].get(arch) or ()
+        if tpool:
+            return tpool[(seed >> 4) % len(tpool)]
+
+    # 4. Rich per-element pool (4 variants per element × archetype, never colliding!)
+    epool = (ELEMENT_EPITHET_POOLS.get(primary_type) or {}).get(arch)
+    if epool:
+        return epool[seed % len(epool)]
+
+    if arch == "peer":
         return PEER_EPITHET_MAP.get(primary_type, "策略共研伙伴")
     return VETERAN_EPITHET_MAP.get(primary_type, "实战派研究员")
+
+
+def build_auto_ability_name(primary_type: str, archetype: str, author_id: str = "", username: str = "") -> str:
+    arch = archetype if archetype in ("peer", "rising", "legend") else "rising"
+    seed = _stable_author_hash(author_id, username, f"ability:{primary_type}")
+    pool = (ELEMENT_ABILITY_POOLS.get(primary_type) or {}).get(arch)
+    if pool:
+        return pool[seed % len(pool)]
+    return f"{primary_type}探索" if arch == "peer" else f"{primary_type}专精"
+
+
+def build_auto_quirk_name(chrono_label: str, author_id: str = "", username: str = "") -> str:
+    seed = _stable_author_hash(author_id, username, f"quirk:{chrono_label}")
+    for ck, pool in CHRONO_QUIRK_POOLS.items():
+        if ck in (chrono_label or ""):
+            return pool[seed % len(pool)]
+    return "出没节律"
 
 
 def build_auto_one_liner(
@@ -950,11 +1197,22 @@ def build_auto_profile(
         total_hulus=total_hulus,
         essence_count=essence_count,
     )
-    epithet = build_auto_epithet(primary_type, archetype)
     count_label = f"{len(analysis_pool)}+" if has_more_sample else str(len(analysis_pool))
     top_title = str(by_impact[0].get("title") or "").strip() if by_impact else "多篇实战帖"
     norm_dom = normalize_market_domain(market_domain)
     norm_elem = normalize_element(primary_type)
+    focus_topics = extract_focus_topics(moves)
+    epithet = build_auto_epithet(
+        norm_elem,
+        archetype,
+        market_domain=norm_dom,
+        focus_topics=focus_topics,
+        chrono_label=clock["chrono_label"],
+        author_id=str(author_id),
+        username=username,
+    )
+    ability_name = build_auto_ability_name(norm_elem, archetype, author_id=str(author_id), username=username)
+    quirk_name = build_auto_quirk_name(clock["chrono_label"], author_id=str(author_id), username=username)
     social_guide = build_auto_social_guide(
         username=username,
         primary_type=norm_elem,
@@ -995,9 +1253,9 @@ def build_auto_profile(
         "secondary_type": normalize_element(secondary_type, "") if secondary_type else "",
         "analysis_depth": "auto_fast",
         "one_liner": one_liner,
-        "ability_name": f"{norm_elem}探索" if archetype == "peer" else f"{norm_elem}专精",
+        "ability_name": ability_name,
         "ability_desc": ELEMENT_TYPES.get(norm_elem, {}).get("desc", "专注于量化实战策略与经验分享。"),
-        "quirk_name": "出没节律",
+        "quirk_name": quirk_name,
         "quirk_desc": f"发帖时间戳集中在 {clock['chrono_label']}，可见样本内留下 {count_label} 篇主题帖。",
         "signature_quote": str(by_impact[0].get("snippet") or "")[:90] if by_impact and by_impact[0].get("snippet") else "",
         "quote_source": f"摘自 #{by_impact[0]['id']}" if by_impact and by_impact[0].get("snippet") else "",

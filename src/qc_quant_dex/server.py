@@ -99,7 +99,9 @@ class GodProfileInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
     author_id: str = Field(description="论坛作者数字 ID（来自 collect_author_dossier 返回）")
     username: str = Field(description="论坛作者昵称")
-    title_epithet: str = Field(description="4-10 字正向称号，如 '开源外挂炼金术士'")
+    title_epithet: str = Field(
+        description="4-10 字有量化梗、有画面感的正向专属称号（如 '开源外挂炼金术士' / '永续空军大统领' / '小市值炼丹学徒' / '凌晨三点回测仙人'，切忌干瘪撞车）"
+    )
     tier: str = Field(
         default="SR",
         description="稀有度（UR / SSR / SR / R / N；服务端会按历史累计投籽与金银葫芦自动核准）",
@@ -271,6 +273,7 @@ def create_server(
             confirmed=bool(a.get("confirmed", False)),
         ),
         "app_sync_forum_roles": lambda a: svc.sync_forum_roles(),
+        "app_sync_vote_dna": lambda a: svc.sync_vote_dna(author_id=str(a.get("author_id") or "")),
         "app_set_special_role": lambda a: svc.set_card_special_role(
             author_id=str(a.get("author_id") or ""),
             role=str(a.get("role") or "auto"),
@@ -685,6 +688,11 @@ def create_server(
     @mcp.tool(name="app_sync_forum_roles", meta=APP_ONLY_META)
     def app_sync_forum_roles() -> mcp_types.CallToolResult:
         res = svc.sync_forum_roles()
+        return _tool_result(str(res.get("message") or res.get("error") or "ok"), res, is_error=not res.get("ok"))
+
+    @mcp.tool(name="app_sync_vote_dna", meta=APP_ONLY_META)
+    def app_sync_vote_dna(author_id: str) -> mcp_types.CallToolResult:
+        res = svc.sync_vote_dna(author_id=author_id)
         return _tool_result(str(res.get("message") or res.get("error") or "ok"), res, is_error=not res.get("ok"))
 
     @mcp.tool(name="app_set_special_role", meta=APP_ONLY_META)

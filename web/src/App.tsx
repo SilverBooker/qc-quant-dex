@@ -37,21 +37,27 @@ import TcgCard3D, {
   BioClockBars,
   DualRadarHexagon,
   ELEMENT_COLORS,
+  FOIL_CRAFTS,
   MARKET_DOMAIN_COLORS,
   RARITY_COLORS,
   getDefaultFoilCraft,
   getFoilCraftLabel,
   resizeImageFileToDataUrl,
+  type FoilCraftCode,
 } from './components/TcgCard3D';
 import {
   PixelHuluIcon,
   PixelLensIcon,
   PixelPokeballIcon,
   PixelSeedIcon,
+  deriveFlavorStamps,
+  resolvePixelArtSpec,
 } from './components/PixelCreatureArt';
 import PackOpener from './components/PackOpener';
 import GrassEncounter from './components/GrassEncounter';
 import SharePosterModal from './components/SharePosterModal';
+import SynergyPosterModal from './components/SynergyPosterModal';
+import { DailyFortuneModal, GymBadgesShelf } from './components/DexBonusPanels';
 import {
   playMaintenanceChime,
   playPixelClick,
@@ -109,6 +115,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string>('5091');
   const [cardFlipped, setCardFlipped] = useState<boolean>(false);
   const [replayCard, setReplayCard] = useState<GodProfile | null>(null);
+  const [artVariantMap, setArtVariantMap] = useState<Record<string, number>>({});
+  const [pixelPreviewMap, setPixelPreviewMap] = useState<Record<string, boolean>>({});
+  const [foilOverrideMap, setFoilOverrideMap] = useState<Record<string, FoilCraftCode>>({});
 
   // Friendship / Synergy state
   const [synergyState, setSynergyState] = useState<{
@@ -144,6 +153,9 @@ export default function App() {
   const [calGoldInput, setCalGoldInput] = useState<string>('0');
   const [calSilverInput, setCalSilverInput] = useState<string>('0');
   const [sharePosterCard, setSharePosterCard] = useState<GodProfile | null>(null);
+  const [showSynergyPoster, setShowSynergyPoster] = useState<boolean>(false);
+  const [showDailyFortune, setShowDailyFortune] = useState<boolean>(false);
+  const [syncingVoteDnaId, setSyncingVoteDnaId] = useState<string | null>(null);
   const [avatarModalCard, setAvatarModalCard] = useState<GodProfile | null>(null);
   const [avatarUrlInput, setAvatarUrlInput] = useState<string>('');
   const [voteTarget, setVoteTarget] = useState<{ move: SignatureMove; amount: number } | null>(null);
@@ -585,6 +597,55 @@ export default function App() {
     }
   };
 
+  const handleSyncVoteDna = async (card: GodProfile) => {
+    if (!adapter || syncingVoteDnaId) return;
+    playPixelClick();
+    setSyncingVoteDnaId(card.author_id);
+    setBusyLabel(`同步「${card.username}」投籽DNA与主页档案...`);
+    try {
+      const res = await adapter.callTool('app_sync_vote_dna', { author_id: card.author_id });
+      if (res?.dashboard) setDash(res.dashboard as DexDashboardState);
+      if (res?.ok) {
+        playMaintenanceChime();
+        showToast(String(res.message || '🧬 投籽DNA与主页核验同步成功！'));
+      } else {
+        showToast(String(res?.error || '同步失败'), 'err');
+      }
+    } finally {
+      setSyncingVoteDnaId(null);
+      setBusyLabel(null);
+    }
+  };
+
+  const handleJumpOrUnlockAuthor = async (authorId: string, username: string) => {
+    playPixelClick();
+    const exists = profiles.find((p) => p.author_id === authorId);
+    if (exists) {
+      setSelectedId(exists.author_id);
+      setActiveTab('dex');
+      setLcdTab('guide');
+      showToast(`🎴 已切换到「${exists.username}」图鉴卡片！`);
+      return;
+    }
+    if (!adapter) return;
+    setBusyLabel(`正在图鉴解锁「${username}」...`);
+    try {
+      const res = await adapter.callTool('app_quick_unlock', { author_query: authorId });
+      if (res?.dashboard) setDash(res.dashboard as DexDashboardState);
+      if (res?.ok && (res.card as GodProfile)?.author_id) {
+        playMaintenanceChime();
+        setSelectedId((res.card as GodProfile).author_id);
+        setActiveTab('dex');
+        setLcdTab('guide');
+        showToast(`✨ 已解锁并收入「${username}」到彩虹小图鉴！`);
+      } else {
+        showToast(String(res?.error || `暂未能解锁「${username}」`), 'err');
+      }
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
   const handleExploreGrass = async (zone: string, excludeIds: string[]) => {
     if (!adapter) return { ok: false, error: '连接未就绪' };
     setBusyLabel('草丛探索中...');
@@ -718,7 +779,7 @@ export default function App() {
     const prompt = [
       `请用彩虹小图鉴（qc-quant-dex）深度鉴定「${card.username}」（author_id=${card.author_id}）并撰写贴合实际的论坛社交攻略：`,
       `1. 调 collect_author_dossier(author_query="${card.author_id}", max_threads=3) 精读其原帖正文与去水评论区；`,
-      `2. 严格按真实发帖内容与段位实事求是定位（普通/成长中同学请用「同路研友」口吻提炼其具体研究方向与交流切入点，切忌把 0 籽或少量作业帖尬吹成封神大佬），核实 7 档流派（A股/B圈/科学家/AB双修/B科双修/A科双修/AB科三修）、双属性、三段进化、招牌帖子、真实金句，并撰写 300-500 字社交攻略（social_guide：人物全貌、破冰话题、交流贴士、组队定位、入坑必读 reading_order 含 step/label/title/thread_id/reason），调 upsert_god_profile 写入彩虹小图鉴。`,
+      `2. 严格按真实发帖内容与段位实事求是定位（普通/成长中同学请用「同路研友」口吻提炼其具体研究方向与交流切入点，切忌把 0 籽或少量作业帖尬吹成封神大佬），起一个有量化社区梗、有画面感且不撞车的 4-10 字专属称号（如「永续空军大统领」「AI一人公司带头大哥」「小市值炼丹学徒」「凌晨三点回测仙人」），核实 7 档流派（A股/B圈/科学家/AB双修/B科双修/A科双修/AB科三修）、双属性、三段进化、招牌帖子、真实金句，并撰写 300-500 字社交攻略（social_guide：人物全貌、破冰话题、交流贴士、组队定位、入坑必读 reading_order 含 step/label/title/thread_id/reason），调 upsert_god_profile 写入彩虹小图鉴。`,
     ].join('\n');
     const res = await adapter.sendToChat(prompt);
     if (res.sent) {
@@ -846,6 +907,19 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => {
+                playPixelClick();
+                setShowDailyFortune(true);
+              }}
+              className="dex-key dex-key-gold text-[11px] font-black px-2.5 py-1.5 inline-flex items-center gap-1 cursor-pointer"
+              title="抽取今日量化运势、守护量化宝贝与必读好帖"
+            >
+              <span>🎋</span>
+              <span>今日运势</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSoundOn((v) => !v)}
               className="dex-key text-[11px] font-bold px-2 py-1.5 inline-flex items-center gap-1 cursor-pointer"
               title="开关 8-bit 图鉴机音效"
@@ -900,30 +974,84 @@ export default function App() {
                     <span className="text-[10px] font-mono font-black text-slate-800 dark:text-slate-300">
                       #{selectedIndex + 1}/{sortedProfiles.length}
                     </span>
-                    <span
-                      className="text-[9.5px] font-mono font-black px-1.5 py-0.5 bg-black/85 text-amber-300 border border-black"
-                      title="出场固定实体闪膜工艺"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPixelClick();
+                        const defCraft = getDefaultFoilCraft(selectedCard);
+                        const curCraft = foilOverrideMap[selectedCard.author_id] || defCraft;
+                        const idx = FOIL_CRAFTS.findIndex((f) => f.code === curCraft);
+                        const nextCraft =
+                          idx === FOIL_CRAFTS.length - 1
+                            ? defCraft
+                            : FOIL_CRAFTS[(idx + 1) % FOIL_CRAFTS.length].code;
+                        setFoilOverrideMap((m) => ({ ...m, [selectedCard.author_id]: nextCraft }));
+                        showToast(`✨ 已切换实体闪膜：${getFoilCraftLabel(nextCraft)}`);
+                      }}
+                      className="text-[9.5px] font-mono font-black px-1.5 py-0.5 bg-black/85 hover:bg-amber-400 hover:text-slate-950 text-amber-300 border border-black cursor-pointer transition"
+                      title="点击试穿 7 大实体全息闪膜工艺（VIP 卡循环后可切回专属神膜）"
                     >
-                      ✦ {getFoilCraftLabel(getDefaultFoilCraft(selectedCard))}
-                    </span>
+                      ✦ {getFoilCraftLabel(foilOverrideMap[selectedCard.author_id] || getDefaultFoilCraft(selectedCard))}
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playPixelClick();
-                      setAutoOrbit((v) => !v);
-                    }}
-                    className={`text-[10px] font-mono font-black px-2 py-0.5 border-2 border-black inline-flex items-center gap-1 cursor-pointer transition ${
-                      autoOrbit
-                        ? 'bg-sky-400 text-slate-950'
-                        : 'bg-slate-900 text-slate-200 hover:bg-slate-800'
-                    }`}
-                    title="开启 3D 自动巡展，免鼠标自动倾斜展示全息闪光"
-                  >
-                    <Orbit className={`w-3 h-3 ${autoOrbit ? 'animate-spin' : ''}`} />
-                    <span>{autoOrbit ? '3D 巡展中' : '3D 巡展'}</span>
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPixelClick();
+                        const nextVar = (artVariantMap[selectedCard.author_id] || 0) + 1;
+                        setArtVariantMap((m) => ({ ...m, [selectedCard.author_id]: nextVar }));
+                        setPixelPreviewMap((m) => ({ ...m, [selectedCard.author_id]: true }));
+                        const nextSpec = resolvePixelArtSpec(
+                          selectedCard,
+                          elemMain,
+                          (selectedCard.secondary_type && ELEMENT_COLORS[selectedCard.secondary_type]?.main) || elemMain,
+                          nextVar
+                        );
+                        showToast(
+                          `🎲 卡图切换：${nextSpec.isShiny ? '★异色 ' : ''}${nextSpec.creature.name} · ${nextSpec.biomeLabel}`
+                        );
+                      }}
+                      className="text-[10px] font-mono font-black px-2 py-0.5 border-2 border-black bg-purple-950 text-purple-200 hover:bg-purple-400 hover:text-slate-950 inline-flex items-center gap-1 cursor-pointer transition"
+                      title="在 24 只量化神兽 × 10 大生态 × 12 套异色间切换卡图（不会删除已贴真头像）"
+                    >
+                      <Palette className="w-3 h-3" />
+                      <span>换卡图</span>
+                    </button>
+
+                    {selectedCard.avatar_data_url && pixelPreviewMap[selectedCard.author_id] && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playPixelClick();
+                          setPixelPreviewMap((m) => ({ ...m, [selectedCard.author_id]: false }));
+                          showToast('👤 已切回真实论坛头像');
+                        }}
+                        className="text-[10px] font-mono font-black px-1.5 py-0.5 border-2 border-black bg-emerald-950 text-emerald-200 hover:bg-emerald-400 hover:text-slate-950 cursor-pointer transition"
+                        title="切回真实论坛头像"
+                      >
+                        真头像
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPixelClick();
+                        setAutoOrbit((v) => !v);
+                      }}
+                      className={`text-[10px] font-mono font-black px-2 py-0.5 border-2 border-black inline-flex items-center gap-1 cursor-pointer transition ${
+                        autoOrbit
+                          ? 'bg-sky-400 text-slate-950'
+                          : 'bg-slate-900 text-slate-200 hover:bg-slate-800'
+                      }`}
+                      title="开启 3D 自动巡展，免鼠标自动倾斜展示全息闪光"
+                    >
+                      <Orbit className={`w-3 h-3 ${autoOrbit ? 'animate-spin' : ''}`} />
+                      <span>{autoOrbit ? '巡展中' : '3D 巡展'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Recessed OLED Display Bay */}
@@ -944,6 +1072,9 @@ export default function App() {
                     }}
                     isMaintaining={maintainingId === selectedCard.author_id}
                     autoOrbit={autoOrbit}
+                    foilCraft={foilOverrideMap[selectedCard.author_id]}
+                    artVariant={artVariantMap[selectedCard.author_id] || 0}
+                    preferPixelArt={Boolean(pixelPreviewMap[selectedCard.author_id])}
                   />
 
                   {/* Pokéball Capture Throw & 3-Wobble Animation Overlay */}
@@ -1166,6 +1297,11 @@ export default function App() {
                         >
                           <PixelHuluIcon kind={goldHulus > 0 ? 'gold' : 'silver'} size={12} />
                           <span>{huluShort}</span>
+                          {(selectedCard.platinum_hulus || 0) > 0 && (
+                            <span className="ml-0.5 px-1 py-0 text-[9px] bg-cyan-500/20 border border-cyan-300/70 text-cyan-200 font-black">
+                              💎{selectedCard.platinum_hulus}铂金
+                            </span>
+                          )}
                           {isCalibratedHulu ? (
                             <span className="ml-0.5 px-1 py-0 text-[9px] bg-emerald-500/20 border border-emerald-400/60 text-emerald-300">
                               ✓核验
@@ -1190,6 +1326,32 @@ export default function App() {
                       >
                         「{selectedCard.title_epithet}」
                       </span>
+                      {selectedCard.honorary_title && (
+                        <span className="text-[10.5px] font-black px-1.5 py-0.5 bg-indigo-950 border border-indigo-400/75 text-indigo-200">
+                          🏅 {selectedCard.honorary_title}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                      {deriveFlavorStamps(
+                        selectedCard,
+                        (!selectedCard.avatar_data_url || Boolean(pixelPreviewMap[selectedCard.author_id])) &&
+                          resolvePixelArtSpec(
+                            selectedCard,
+                            elemMain,
+                            (selectedCard.secondary_type && ELEMENT_COLORS[selectedCard.secondary_type]?.main) || elemMain,
+                            artVariantMap[selectedCard.author_id] || 0
+                          ).isShiny
+                      ).map((st) => (
+                        <span
+                          key={st.label}
+                          className="text-[10px] font-black px-1.5 py-0.5 border inline-flex items-center gap-1"
+                          style={{ background: st.bg, borderColor: st.border, color: st.color }}
+                        >
+                          <span>{st.icon}</span>
+                          <span>{st.label}</span>
+                        </span>
+                      ))}
                     </div>
                     <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{selectedCard.one_liner}</p>
                     {selectedCard.special_role_meta && (
@@ -1373,6 +1535,7 @@ export default function App() {
 
                       <div className="space-y-2 text-xs text-slate-200 leading-relaxed">
                         {(selectedCard.social_guide?.overview || selectedCard.one_liner)
+                          .replace(/\\n/g, '\n')
                           .split(/\n\n+/)
                           .filter(Boolean)
                           .map((para, idx) => (
@@ -1419,6 +1582,83 @@ export default function App() {
                         </div>
                       </div>
                     )}
+
+                    {/* Vote DNA & Verified Public Forum Profile (0 qc quota!) */}
+                    <div className="p-3 bg-slate-900/90 border-2 border-emerald-500/40 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-black text-emerald-300 inline-flex items-center gap-1.5">
+                          <span>🧬 投籽口味 DNA & 主页核验</span>
+                          {selectedCard.vote_dna && (
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-500/15 border border-emerald-400/50 text-emerald-200">
+                              累计送出 {selectedCard.vote_dna.vote_record_count} 次投籽
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSyncVoteDna(selectedCard)}
+                          disabled={Boolean(syncingVoteDnaId)}
+                          className="dex-key text-[11px] font-bold px-2.5 py-1 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          title="免耗读帖额度：从论坛公开主页一键核验累计金银/铂金葫芦、同步真实头像并分析 TA 的投籽审美口味"
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 text-emerald-300 ${
+                              syncingVoteDnaId === selectedCard.author_id ? 'animate-spin' : ''
+                            }`}
+                          />
+                          <span>{selectedCard.vote_dna ? '刷新投籽DNA' : '同步投籽DNA & 真头像'}</span>
+                        </button>
+                      </div>
+
+                      {selectedCard.vote_dna ? (
+                        <div className="space-y-2 text-[11.5px]">
+                          <p className="text-slate-200 leading-relaxed">{selectedCard.vote_dna.contrast_insight}</p>
+
+                          {selectedCard.vote_dna.top_voted_authors.length > 0 && (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[10.5px] font-bold text-slate-400">TA 最常投籽的大神：</span>
+                              {selectedCard.vote_dna.top_voted_authors.map((fa) => (
+                                <button
+                                  key={fa.author_id}
+                                  type="button"
+                                  onClick={() => handleJumpOrUnlockAuthor(fa.author_id, fa.username)}
+                                  className="text-[10.5px] font-bold px-2 py-0.5 bg-black/65 border border-emerald-400/45 text-emerald-200 hover:bg-emerald-400 hover:text-slate-950 cursor-pointer transition"
+                                  title="点击直接查看或解锁 TA 最常赏识的这位作者"
+                                >
+                                  🌱 {fa.username} ×{fa.count}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {selectedCard.vote_dna.recent_voted.length > 0 && (
+                            <div className="space-y-1 pt-1 border-t border-slate-800">
+                              <div className="text-[10px] font-mono text-slate-400">近期投籽赏识好帖（点击直达）：</div>
+                              {selectedCard.vote_dna.recent_voted.slice(0, 3).map((vt) => (
+                                <div key={vt.thread_id} className="flex items-center justify-between gap-2 text-[11px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => adapter?.openLink(vt.url)}
+                                    className="text-slate-200 hover:text-sky-300 truncate text-left cursor-pointer"
+                                    title={vt.title}
+                                  >
+                                    • {vt.is_essence ? '🌟 ' : ''}
+                                    {vt.title}
+                                  </button>
+                                  <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                                    by {vt.author}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                          点击右上角按钮，0 读帖额度自动拉取 TA 的公开投籽偏好、最常投籽大神、主页官方累计金银/铂金葫芦与真实论坛头像（哪怕 0 发帖普通同学也能看出审美 DNA！）。
+                        </p>
+                      )}
+                    </div>
 
                     {/* Recommended Reading Path 1 -> 2 -> 3 */}
                     {selectedCard.social_guide?.reading_order && selectedCard.social_guide.reading_order.length > 0 && (
@@ -1645,9 +1885,23 @@ export default function App() {
                                     </li>
                                   ))}
                                 </ul>
-                                <div className="flex items-center gap-3 text-[10px] font-mono pt-1">
-                                  <span style={{ color: elemMain }}>■ {selectedCard.username}</span>
-                                  <span className="text-amber-300">┅ {synergyState.partnerCard.username}</span>
+                                <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                                  <div className="flex items-center gap-3 text-[10px] font-mono">
+                                    <span style={{ color: elemMain }}>■ {selectedCard.username}</span>
+                                    <span className="text-amber-300">┅ {synergyState.partnerCard.username}</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      playPixelClick();
+                                      setShowSynergyPoster(true);
+                                    }}
+                                    className="dex-key dex-key-gold text-[11px] font-black px-2.5 py-1 inline-flex items-center gap-1 cursor-pointer"
+                                    title="生成 2x 高清双人羁绊合体战卡海报，一键复制到剪贴板晒图"
+                                  >
+                                    <ImageIcon className="w-3.5 h-3.5" />
+                                    <span>生成双人合体海报</span>
+                                  </button>
                                 </div>
                               </div>
 
@@ -2135,6 +2389,9 @@ export default function App() {
               </div>
             </div>
 
+            {/* 10 Pokémon-Gym Achievement Badges Shelf */}
+            <GymBadgesShelf profiles={profiles} />
+
             {/* Market Domain Filter Strip (A股 / B圈 / 科学家 / AB双修 / B科双修 / A科双修 / AB科三修) */}
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-mono text-slate-400 mr-1">实发流派：</span>
@@ -2444,11 +2701,43 @@ export default function App() {
       {sharePosterCard && (
         <SharePosterModal
           card={sharePosterCard}
+          foilCraft={foilOverrideMap[sharePosterCard.author_id]}
+          artVariant={artVariantMap[sharePosterCard.author_id] || 0}
+          preferPixelArt={Boolean(pixelPreviewMap[sharePosterCard.author_id])}
           runtimeMode={adapter?.mode}
           onExportPosterPng={handleExportPosterPng}
           onClose={() => setSharePosterCard(null)}
           onCopyMarkdown={() => handleCopyShareCard(sharePosterCard)}
           onNotify={(txt, kind) => showToast(txt, kind)}
+        />
+      )}
+
+      {/* ==================== MODAL 0B: SYNERGY DUO BOND POSTER STUDIO ==================== */}
+      {showSynergyPoster && selectedCard && synergyState?.partnerCard && synergyState?.synergy && (
+        <SynergyPosterModal
+          cardA={selectedCard}
+          cardB={synergyState.partnerCard}
+          synergy={synergyState.synergy}
+          artVariantA={artVariantMap[selectedCard.author_id] || 0}
+          artVariantB={artVariantMap[synergyState.partnerCard.author_id] || 0}
+          runtimeMode={adapter?.mode}
+          onExportPosterPng={handleExportPosterPng}
+          onClose={() => setShowSynergyPoster(false)}
+          onNotify={(txt, kind) => showToast(txt, kind)}
+        />
+      )}
+
+      {/* ==================== MODAL 0C: DAILY QUANT FORTUNE DRAW ==================== */}
+      {showDailyFortune && (
+        <DailyFortuneModal
+          profiles={profiles}
+          onSelectCard={(aid) => {
+            setSelectedId(aid);
+            setActiveTab('dex');
+            setLcdTab('guide');
+          }}
+          onOpenLink={(url) => adapter?.openLink(url)}
+          onClose={() => setShowDailyFortune(false)}
         />
       )}
 

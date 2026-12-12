@@ -36,6 +36,7 @@ from .profiler import (
     infer_single_thread_element,
     is_water_reply,
 )
+from .public_profile import fetch_public_profile_and_vote_dna
 from .qc_bridge import QcBridge
 from .roles import SPECIAL_ROLES, parse_role_roster_from_thread_82846
 from .storage import QuantDexStorage
@@ -197,9 +198,147 @@ class QuantDexService:
         *,
         bridge: QcBridge | None = None,
         storage: QuantDexStorage | None = None,
+        enable_public_http: bool | None = None,
     ) -> None:
         self.bridge = bridge or QcBridge()
         self.storage = storage or QuantDexStorage()
+        # Automatically disable live public HTTP inside unit tests with injected fake bridges
+        self._enable_public_http = (
+            bool(enable_public_http) if enable_public_http is not None else type(self.bridge) is QcBridge
+        )
+
+    def _enrich_card_with_public_profile(
+        self,
+        card: dict[str, Any],
+        *,
+        fetch_avatar: bool = True,
+        force_hulu_sync: bool = False,
+    ) -> dict[str, Any]:
+        """Softly enrich a stored card with public profile Hulus, real avatar, honorary title & Vote DNA."""
+        if not self._enable_public_http:
+            return card
+        aid = str(card.get("author_id") or "").strip()
+        if not aid.isdigit():
+            return card
+        try:
+            pub = fetch_public_profile_and_vote_dna(
+                aid,
+                own_domain=str(card.get("market_domain") or "B圈"),
+                own_element=str(card.get("primary_type") or "多因子系"),
+                fallback_username=str(card.get("username") or ""),
+            )
+        except Exception:
+            return card
+        if not pub:
+            return card
+
+        patch: dict[str, Any] = {
+            "author_id": aid,
+            "vote_dna": pub["vote_dna"],
+            "public_user_type": pub["user_type"],
+        }
+        if pub.get("honorary_title"):
+            patch["honorary_title"] = pub["honorary_title"]
+        if pub.get("platinum_hulus"):
+            patch["platinum_hulus"] = pub["platinum_hulus"]
+
+        # Auto-verify official cumulative Gold/Silver Hulus when higher than visible-thread sum
+        verified_silver = int(pub.get("total_silver_verified") or 0)
+        cur_cal = card.get("manual_hulu_override")
+        is_user_manual = isinstance(cur_cal, dict) and cur_cal.get("active") and cur_cal.get("source") != "public_profile_api"
+        vis_hulus = int((card.get("sample_stats") or {}).get("total_hulus") or 0)
+        if verified_silver > 0 and (force_hulu_sync or (not is_user_manual and verified_silver > vis_hulus)):
+            patch["manual_hulu_override"] = {
+                "gold": verified_silver // 100,
+                "silver": verified_silver % 100,
+                "active": True,
+                "source": "public_profile_api",
+            }
+
+        # Auto-recognize verified forum moderator / bigbro role from live userType if none set
+        if not card.get("special_role"):
+            if pub.get("user_type") == 5 and pub.get("honorary_title", "").lower() == "big bro":
+                patch["manual_role"] = "bigbro"
+            elif pub.get("user_type") == 4:
+                patch["manual_role"] = "moderator"
+
+        # Auto-download & cache real forum avatar if card doesn't have one yet
+        if fetch_avatar and not card.get("has_avatar") and not card.get("avatar_data_url") and pub.get("avatar_url"):
+            try:
+                data_url = fetch_pasted_image_url(pub["avatar_url"], timeout_sec=6)
+                if data_url:
+                    patch["avatar_data_url"] = data_url
+            except Exception:
+                pass
+
+        return self.storage.upsert_profile(patch)
+
+    def sync_vote_dna(self, author_id: str) -> dict[str, Any]:
+        """Explicitly sync an author's public forum profile, real avatar, verified Hulus & Vote DNA."""
+        aid = str(author_id or "").strip()
+        existing = self.storage.get_profile(aid, include_avatar=True)
+        if not existing:
+            return {"ok": False, "error": f"未找到图鉴 #{aid}"}
+        pub = fetch_public_profile_and_vote_dna(
+            aid,
+            own_domain=str(existing.get("market_domain") or "B圈"),
+            own_element=str(existing.get("primary_type") or "多因子系"),
+            fallback_username=str(existing.get("username") or ""),
+        )
+        if not pub:
+            return {"ok": False, "error": "暂时无法连接论坛公开主页接口，请稍后重试。"}
+
+        patch: dict[str, Any] = {
+            "author_id": aid,
+            "vote_dna": pub["vote_dna"],
+            "public_user_type": pub["user_type"],
+        }
+        if pub.get("honorary_title"):
+            patch["honorary_title"] = pub["honorary_title"]
+        if pub.get("platinum_hulus"):
+            patch["platinum_hulus"] = pub["platinum_hulus"]
+
+        verified_silver = int(pub.get("total_silver_verified") or 0)
+        if verified_silver > 0:
+            patch["manual_hulu_override"] = {
+                "gold": verified_silver // 100,
+                "silver": verified_silver % 100,
+                "active": True,
+                "source": "public_profile_api",
+            }
+        if not existing.get("special_role"):
+            if pub.get("user_type") == 5 and pub.get("honorary_title", "").lower() == "big bro":
+                patch["manual_role"] = "bigbro"
+            elif pub.get("user_type") == 4:
+                patch["manual_role"] = "moderator"
+
+        avatar_synced = False
+        if not existing.get("avatar_data_url") and pub.get("avatar_url"):
+            try:
+                data_url = fetch_pasted_image_url(pub["avatar_url"], timeout_sec=6)
+                if data_url:
+                    patch["avatar_data_url"] = data_url
+                    avatar_synced = True
+            except Exception:
+                pass
+
+        updated = self.storage.upsert_profile(patch)
+        vd = updated.get("vote_dna") or {}
+        rar = updated.get("rarity_detail") or {}
+        parts = [f"累计送出 {vd.get('vote_record_count', 0)} 次投籽"]
+        if verified_silver > 0:
+            parts.append(f"主页核验 {rar.get('hulu_short', '')}")
+        if pub.get("platinum_hulus"):
+            parts.append(f"💎{pub['platinum_hulus']}铂金")
+        if avatar_synced:
+            parts.append("已自动同步真头像")
+        msg = f"🧬 已同步「{updated['username']}」投籽DNA与主页档案：" + " · ".join(parts)
+        return {
+            "ok": True,
+            "card": updated,
+            "message": msg,
+            "dashboard": self.build_dashboard_state(active_tab="dex", selected_author_id=updated["author_id"]),
+        }
 
     def _compact_profile_for_slim(self, prof: dict[str, Any], keep_full: bool) -> dict[str, Any]:
         if keep_full:
@@ -238,6 +377,9 @@ class QuantDexService:
             "tags": (prof.get("tags") or [])[:3],
             "has_avatar": prof.get("has_avatar", False),
             "avatar_data_url": "",
+            "honorary_title": prof.get("honorary_title", ""),
+            "platinum_hulus": prof.get("platinum_hulus", 0),
+            "vote_dna": prof.get("vote_dna"),
             "is_starred": prof.get("is_starred", False),
             "is_captured": prof.get("is_captured", False),
             "captured_at": prof.get("captured_at", ""),
@@ -726,6 +868,8 @@ class QuantDexService:
         else:
             saved = self.storage.upsert_profile(auto_card)
 
+        saved = self._enrich_card_with_public_profile(saved, fetch_avatar=True, force_hulu_sync=False)
+
         return {
             "ok": True,
             "card": saved,
@@ -1089,7 +1233,7 @@ class QuantDexService:
         if not card_a:
             return {"ok": False, "error": f"未找到图鉴 #{author_id}"}
         others = [
-            p for p in self.storage.list_profiles(limit=60, include_avatar=False)
+            p for p in self.storage.list_profiles(limit=100, include_avatar=False)
             if p["author_id"] != card_a["author_id"]
         ]
         if not others:
@@ -1124,14 +1268,14 @@ class QuantDexService:
             chosen = next((x for x in ranked if x["author_id"] == str(partner_id).strip()), None)
         if chosen is None:
             chosen = ranked[0]
-        partner_card = self.storage.get_profile(chosen["author_id"], include_avatar=False)
+        partner_card = self.storage.get_profile(chosen["author_id"], include_avatar=True)
 
         return {
             "ok": True,
             "cardA": card_a,
             "partners": [
                 {k: v for k, v in item.items() if k != "synergy"}
-                for item in ranked[:12]
+                for item in ranked[:80]
             ],
             "selectedPartner": partner_card,
             "synergy": chosen["synergy"],
