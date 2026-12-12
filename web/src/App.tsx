@@ -93,6 +93,127 @@ function pokeballForTier(tier: RarityCode): PokeballCode {
   return 'poke';
 }
 
+function computeLocalSynergyPair(cardA: GodProfile, cardB: GodProfile): SynergyDetail {
+  const axes: { key: keyof GodProfile['radar']; label: string }[] = [
+    { key: 'strategy', label: '策略' },
+    { key: 'engineering', label: '工程' },
+    { key: 'influence', label: '人气' },
+    { key: 'stamina', label: '肝度' },
+    { key: 'rigor', label: '严谨' },
+    { key: 'charm', label: '口碑' },
+  ];
+  const combined = { strategy: 70, engineering: 70, influence: 70, stamina: 70, rigor: 70, charm: 70 };
+  let sumMax = 0;
+  let compBonus = 0;
+  const complements: string[] = [];
+  axes.forEach((ax) => {
+    const va = Number(cardA.radar?.[ax.key] ?? 65);
+    const vb = Number(cardB.radar?.[ax.key] ?? 65);
+    const mx = Math.max(va, vb);
+    combined[ax.key] = mx;
+    sumMax += mx;
+    const diff = Math.abs(va - vb);
+    if (diff >= 10) {
+      compBonus += Math.min(4, diff / 4);
+      const leader = va >= vb ? cardA.username : cardB.username;
+      const partner = va >= vb ? cardB.username : cardA.username;
+      complements.push(`${leader} 的「${ax.label}({${Math.max(va, vb)}})」强力补强 ${partner}`.replace('{', '').replace('}', ''));
+    }
+  });
+  const elemBonus = cardA.primary_type !== cardB.primary_type ? 6 : 2;
+  const domBonus = cardA.market_domain !== cardB.market_domain ? 5 : 2;
+  const roleBonus = (cardA.special_role ? 4 : 0) + (cardB.special_role ? 4 : 0);
+  const avgEnv = Math.round(sumMax / 6);
+  const score = Math.max(60, Math.min(99, Math.round(avgEnv * 0.85 + compBonus + elemBonus + domBonus + roleBonus)));
+  const bondTitle =
+    cardA.market_domain !== cardB.market_domain
+      ? `${cardA.market_domain} × ${cardB.market_domain} 跨界双擎`
+      : cardA.primary_type !== cardB.primary_type
+        ? `${cardA.primary_type} × ${cardB.primary_type} 黄金互补`
+        : `${cardA.primary_type} 同频共振拍档`;
+  if (complements.length === 0) {
+    complements.push(`${cardA.username}（${cardA.primary_type}）与 ${cardB.username}（${cardB.primary_type}）六维均衡共振，适合互相校验回测。`);
+  }
+  const movesA = (cardA.signature_moves || []).filter((m) => !m.is_sovereign_move).slice(0, 2);
+  const movesB = (cardB.signature_moves || []).filter((m) => !m.is_sovereign_move).slice(0, 2);
+  const roadmap: SynergyDetail['roadmap'] = [];
+  for (let i = 0; i < 2; i++) {
+    if (movesA[i]) {
+      roadmap.push({
+        step: roadmap.length + 1,
+        author: cardA.username,
+        element: movesA[i].element,
+        move_name: movesA[i].move_name,
+        thread_title: movesA[i].thread_title || movesA[i].move_name,
+        thread_id: movesA[i].thread_id,
+        url: movesA[i].url,
+        power_label: movesA[i].power_label,
+      });
+    }
+    if (movesB[i]) {
+      roadmap.push({
+        step: roadmap.length + 1,
+        author: cardB.username,
+        element: movesB[i].element,
+        move_name: movesB[i].move_name,
+        thread_title: movesB[i].thread_title || movesB[i].move_name,
+        thread_id: movesB[i].thread_id,
+        url: movesB[i].url,
+        power_label: movesB[i].power_label,
+      });
+    }
+  }
+  return {
+    bond_title: bondTitle,
+    synergy_score: score,
+    sovereign_bonus: roleBonus,
+    team_types: Array.from(new Set([cardA.primary_type, cardB.primary_type])),
+    team_domains: Array.from(new Set([cardA.market_domain, cardB.market_domain])),
+    combined_radar: combined,
+    team_envelope_avg: avgEnv,
+    complements: complements.slice(0, 4),
+    roadmap,
+  };
+}
+
+function buildLocalSynergyState(
+  cardA: GodProfile,
+  allProfiles: GodProfile[],
+  preferredPartnerId: string
+): { partners: SynergyPartnerRank[]; partnerCard: GodProfile | null; synergy: SynergyDetail | null } | null {
+  const others = allProfiles.filter((p) => p.author_id !== cardA.author_id);
+  if (others.length === 0) return null;
+  const ranked = others
+    .map((other) => {
+      const syn = computeLocalSynergyPair(cardA, other);
+      return {
+        other,
+        syn,
+        rank: {
+          author_id: other.author_id,
+          dex_no: other.dex_no,
+          username: other.username,
+          tier: other.tier,
+          market_domain: other.market_domain,
+          primary_type: other.primary_type,
+          title_epithet: other.title_epithet,
+          is_captured: Boolean(other.is_captured),
+          bond_title: syn.bond_title,
+          synergy_score: syn.synergy_score,
+        } as SynergyPartnerRank,
+      };
+    })
+    .sort((a, b) => b.syn.synergy_score - a.syn.synergy_score);
+
+  const chosen =
+    (preferredPartnerId && ranked.find((r) => r.other.author_id === preferredPartnerId)) || ranked[0];
+  return {
+    partners: ranked.map((r) => r.rank),
+    partnerCard: chosen.other,
+    synergy: chosen.syn,
+  };
+}
+
 export default function App() {
   const [adapter, setAdapter] = useState<HostAdapter | null>(null);
   const [dash, setDash] = useState<DexDashboardState | null>(null);
@@ -277,20 +398,33 @@ export default function App() {
     setCalSilverInput(String(s));
   }, [selectedCard?.author_id, selectedCard?.rarity_detail?.hulus, selectedCard?.rarity_detail?.is_calibrated]);
 
-  // Auto-load Friendship Synergy rankings whenever viewing `羁绊配合` tab
+  // Auto-load Friendship Synergy rankings whenever viewing `羁绊配合` tab (instant local compute + server enrich!)
   useEffect(() => {
-    if (!adapter || !selectedCard || lcdTab !== 'synergy') return;
+    if (!selectedCard || lcdTab !== 'synergy') return;
     let cancelled = false;
+    const targetPid = selectedPartnerId && selectedPartnerId !== selectedCard.author_id ? selectedPartnerId : '';
+    const localFallback = buildLocalSynergyState(selectedCard, profiles, targetPid);
+    if (localFallback) {
+      setSynergyState(localFallback);
+      if (!targetPid && localFallback.partnerCard) {
+        setSelectedPartnerId(localFallback.partnerCard.author_id);
+      }
+    } else {
+      setSynergyState(null);
+    }
+    if (!adapter || profiles.length < 2) return;
     adapter
       .callTool('app_rank_synergies', {
         author_id: selectedCard.author_id,
-        partner_id: selectedPartnerId && selectedPartnerId !== selectedCard.author_id ? selectedPartnerId : undefined,
+        partner_id: targetPid || undefined,
       })
       .then((res) => {
         if (cancelled || !res?.ok) return;
         const pCard = (res.selectedPartner as GodProfile) || null;
+        const srvPartners = (res.partners as SynergyPartnerRank[]) || [];
+        if (srvPartners.length === 0) return;
         setSynergyState({
-          partners: (res.partners as SynergyPartnerRank[]) || [],
+          partners: srvPartners,
           partnerCard: pCard,
           synergy: (res.synergy as SynergyDetail) || null,
         });
@@ -298,7 +432,9 @@ export default function App() {
           setSelectedPartnerId(pCard.author_id);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        // Local fallback already populated smoothly — zero false empty-state!
+      });
     return () => {
       cancelled = true;
     };
@@ -1789,7 +1925,7 @@ export default function App() {
                 {/* ==================== TAB 3: 友情羁绊 & 配合模块 ==================== */}
                 {lcdTab === 'synergy' && (
                   <div className="space-y-3 flex-1 overflow-y-auto max-h-[430px] pr-1">
-                    {!synergyState || synergyState.partners.length === 0 ? (
+                    {profiles.length < 2 || !synergyState || synergyState.partners.length === 0 ? (
                       <div className="py-10 text-center text-xs text-slate-400 space-y-2">
                         <p>当前图鉴至少需要 2 位量化宝贝才能激活「友情羁绊与配合」分析！</p>
                         <button
